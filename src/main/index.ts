@@ -7,6 +7,11 @@ import { startQQBridge, stopQQBridge, sendMessage, pollMessages } from './qq-bri
 import { startScheduler, stopScheduler, updateSchedulerTasks, runTaskNow, getTaskLogs, killTask } from './task-scheduler';
 import { registerPluginHandlers } from './plugin-loader';
 
+// GPU acceleration hints for transparent windows
+app.commandLine.appendSwitch('enable-features', 'CanvasOopRasterization');
+app.commandLine.appendSwitch('enable-gpu-rasterization');
+app.commandLine.appendSwitch('ignore-gpu-blocklist');
+
 // 设置应用名称（用于系统通知标题）
 app.setName('桌面小组件面板');
 if (process.platform === 'win32') {
@@ -50,6 +55,7 @@ function createWindowForDisplay(display: Electron.Display) {
     transparent: true,
     frame: false,
     skipTaskbar: true,
+    backgroundColor: '#00000000',
     webPreferences: {
       preload: path.join(__dirname, '../preload/index.js'),
       nodeIntegration: false,

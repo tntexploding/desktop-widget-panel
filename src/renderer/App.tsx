@@ -359,16 +359,17 @@ function App() {
         />
       )}
 
-      {/* SVG 背景网格 */}
+      {/* CSS 背景网格 */}
       {gridOpacity > 0 && (
-        <svg className="grid-bg" width={containerWidth} height="100%">
-          <defs>
-            <pattern id="grid" width={cellSize} height={cellSize} patternUnits="userSpaceOnUse">
-              <rect width={cellSize} height={cellSize} fill="none" stroke={gridStroke} strokeWidth={gridLineWidth} />
-            </pattern>
-          </defs>
-          <rect width="100%" height="100%" fill="url(#grid)" />
-        </svg>
+        <div
+          className="grid-bg"
+          style={{
+            backgroundImage:
+              `linear-gradient(to right, ${gridStroke} ${gridLineWidth}px, transparent ${gridLineWidth}px),` +
+              `linear-gradient(to bottom, ${gridStroke} ${gridLineWidth}px, transparent ${gridLineWidth}px)`,
+            backgroundSize: `${cellSize}px ${cellSize}px`,
+          }}
+        />
       )}
 
       <ResponsiveGridLayout
