@@ -361,7 +361,7 @@ function App() {
         onLayoutChange={(layout) => onLayoutChange(layout)}
         dragConfig={{ handle: '.widget-header' }}
         resizeConfig={{ handles: ['se'] }}
-        compactor={getCompactor('vertical', false, false)}
+        compactor={getCompactor(null, false, true)}
         width={containerWidth}
       >
         {widgets.map((config) => {
