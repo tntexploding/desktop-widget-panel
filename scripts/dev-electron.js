@@ -7,11 +7,10 @@ execSync('npx tsc -p tsconfig.main.json', { stdio: 'inherit' });
 
 // Step 2: 启动 Electron
 console.log('[dev] Starting Electron...');
-const electronPath = path.join(__dirname, '..', 'node_modules', '.bin', 'electron.cmd');
-const child = spawn(electronPath, ['.'], {
+const electron = require('electron');
+const child = spawn(String(electron), ['.'], {
   stdio: 'inherit',
-  cwd: path.join(__dirname, '..'),
-  shell: true
+  cwd: path.join(__dirname, '..')
 });
 
 child.on('close', (code) => {
