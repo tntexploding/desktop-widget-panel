@@ -1,3 +1,73 @@
+// ElectronAPI 完整类型（与 preload/index.ts 一一对应）
+export interface ElectronAPI {
+  platform: string;
+  // 系统监控
+  onSystemData: (callback: (data: any) => void) => void;
+  offSystemData: () => void;
+  // 布局持久化
+  loadLayout: () => Promise<any>;
+  saveLayout: (items: any) => Promise<boolean>;
+  // 磁贴文件操作
+  saveWidget: (widget: any) => Promise<boolean>;
+  deleteWidget: (id: string) => Promise<boolean>;
+  listWidgets: () => Promise<any[]>;
+  // 全局面板设置
+  loadPanelSettings: () => Promise<any>;
+  savePanelSettings: (settings: any) => Promise<boolean>;
+  // QQ Bridge
+  startQQBridge: (config: any) => Promise<any>;
+  stopQQBridge: () => Promise<any>;
+  getQQBridgeStatus: () => Promise<any>;
+  sendQQMessage: (data: { type: string; id: number; content: string }) => Promise<any>;
+  proxyImage: (url: string) => Promise<string>;
+  getQQMessages: (data: { type: string; id: number; count: number }) => Promise<any>;
+  onQQMessage: (callback: (data: any) => void) => void;
+  offQQMessage: () => void;
+  // 图片操作
+  saveImage: (data: { dataUrl: string; originalUrl: string; openFolder?: boolean }) => Promise<any>;
+  copyImageToClipboard: (dataUrl: string) => Promise<any>;
+  // 日历 ICS
+  importICS: () => Promise<any>;
+  exportICS: (content: string) => Promise<any>;
+  // 系统通知
+  showNotification: (data: { title: string; body: string }) => Promise<any>;
+  // 任务计划
+  startScheduler: (tasks: any[]) => Promise<any>;
+  stopScheduler: () => Promise<any>;
+  updateSchedulerTasks: (tasks: any[]) => Promise<any>;
+  runTaskNow: (taskId: string) => Promise<any>;
+  killTask: (taskId: string) => Promise<any>;
+  getTaskLogs: (data: { taskId?: string; limit?: number }) => Promise<any>;
+  onTaskLog: (callback: (data: any) => void) => void;
+  offTaskLog: () => void;
+  onTaskUpdate: (callback: (data: any) => void) => void;
+  offTaskUpdate: () => void;
+  onTaskNotifyQQ: (callback: (data: any) => void) => void;
+  offTaskNotifyQQ: () => void;
+  // 跨磁贴通信
+  addCalendarEvent: (eventData: any) => Promise<any>;
+  addLauncherItem: (itemData: any) => Promise<any>;
+  onCrossWidgetEvent: (callback: (data: any) => void) => void;
+  offCrossWidgetEvent: () => void;
+  // 快捷启动
+  launchApp: (target: string) => Promise<any>;
+  getAppIcon: (filePath: string) => Promise<any>;
+  getFileInfo: (filePath: string) => Promise<any>;
+  pickFile: () => Promise<any>;
+  // 插件系统
+  listPlugins: () => Promise<any[]>;
+  getPluginsDir: () => Promise<string>;
+  reloadPlugins: () => Promise<any[]>;
+  // 存储路径
+  getStoragePath: () => Promise<string>;
+}
+
+declare global {
+  interface Window {
+    electronAPI?: ElectronAPI;
+  }
+}
+
 // Widget 配置
 export interface WidgetConfig {
   id: string;

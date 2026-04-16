@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { ResponsiveGridLayout, getCompactor } from 'react-grid-layout';
-import type { Layout } from 'react-grid-layout';
+import type { LayoutItem } from 'react-grid-layout';
 import 'react-grid-layout/css/styles.css';
 import 'react-resizable/css/styles.css';
 import './App.css';
@@ -12,65 +12,7 @@ import PanelSettingsMenu from './components/PanelSettingsMenu';
 import { widgetRegistry, widgetTypes, registerPlugins } from './widgets';
 import { loadAllPlugins } from './plugin-runtime';
 
-// 声明 electronAPI 类型
-declare global {
-  interface Window {
-    electronAPI?: {
-      loadLayout: () => Promise<any>;
-      saveLayout: (items: any) => Promise<boolean>;
-      saveWidget: (widget: any) => Promise<boolean>;
-      deleteWidget: (id: string) => Promise<boolean>;
-      listWidgets: () => Promise<any[]>;
-      getStoragePath: () => Promise<string>;
-      onSystemData: (callback: (data: any) => void) => void;
-      offSystemData: () => void;
-      loadPanelSettings: () => Promise<any>;
-      savePanelSettings: (settings: any) => Promise<boolean>;
-      startQQBridge: (config: any) => Promise<any>;
-      stopQQBridge: () => Promise<any>;
-      getQQBridgeStatus: () => Promise<any>;
-      sendQQMessage: (data: any) => Promise<any>;
-      getQQMessages: (data: any) => Promise<any>;
-      onQQMessage: (callback: (data: any) => void) => void;
-      offQQMessage: () => void;
-      // 图片操作
-      saveImage: (data: { dataUrl: string; originalUrl: string; openFolder?: boolean }) => Promise<any>;
-      copyImageToClipboard: (dataUrl: string) => Promise<any>;
-      // 日历 ICS
-      importICS: () => Promise<any>;
-      exportICS: (content: string) => Promise<any>;
-      // 系统通知
-      showNotification: (data: { title: string; body: string }) => Promise<any>;
-      // 任务计划
-      startScheduler: (tasks: any[]) => Promise<any>;
-      stopScheduler: () => Promise<any>;
-      updateSchedulerTasks: (tasks: any[]) => Promise<any>;
-      runTaskNow: (taskId: string) => Promise<any>;
-      killTask: (taskId: string) => Promise<any>;
-      getTaskLogs: (data: { taskId?: string; limit?: number }) => Promise<any>;
-      onTaskLog: (callback: (data: any) => void) => void;
-      offTaskLog: () => void;
-      onTaskUpdate: (callback: (data: any) => void) => void;
-      offTaskUpdate: () => void;
-      onTaskNotifyQQ: (callback: (data: any) => void) => void;
-      offTaskNotifyQQ: () => void;
-      // 跨磁贴通信
-      addCalendarEvent: (eventData: any) => Promise<any>;
-      addLauncherItem: (itemData: any) => Promise<any>;
-      onCrossWidgetEvent: (callback: (data: any) => void) => void;
-      offCrossWidgetEvent: () => void;
-      // 快捷启动
-      launchApp: (target: string) => Promise<any>;
-      getAppIcon: (filePath: string) => Promise<any>;
-      getFileInfo: (filePath: string) => Promise<any>;
-      pickFile: () => Promise<any>;
-      // 插件系统
-      listPlugins: () => Promise<any[]>;
-      getPluginsDir: () => Promise<string>;
-      reloadPlugins: () => Promise<any[]>;
-    };
-  }
-}
+
 
 // 浏览器开发时的默认布局
 const defaultWidgets: WidgetConfig[] = [
@@ -80,7 +22,7 @@ const defaultWidgets: WidgetConfig[] = [
 ];
 
 // 从 WidgetConfig 生成 react-grid-layout 的 Layout
-function toLayout(widgets: WidgetConfig[]): Layout[] {
+function toLayout(widgets: WidgetConfig[]): LayoutItem[] {
   return widgets.map((w) => ({
     i: w.id,
     x: w.gridColumn,
@@ -100,7 +42,7 @@ const CONTAINER_PAD = 0;
 
 function App() {
   const [widgets, setWidgets] = useState<WidgetConfig[]>(defaultWidgets);
-  const [layouts, setLayouts] = useState<Layout[]>(toLayout(defaultWidgets));
+  const [layouts, setLayouts] = useState<LayoutItem[]>(toLayout(defaultWidgets));
   const [showMenu, setShowMenu] = useState(false);
   const [gridWidth, setGridWidth] = useState(window.innerWidth);
   const [loaded, setLoaded] = useState(false);
@@ -195,8 +137,8 @@ function App() {
   const containerWidth = cellSize * COLS;
 
   // 布局变化时同步更新 widgets 状态并自动保存
-  const onLayoutChange = (newLayout: Layout[]) => {
-    setLayouts(newLayout);
+  const onLayoutChange = (newLayout: readonly LayoutItem[]) => {
+    setLayouts([...newLayout]);
     setWidgets((prev) => {
       const updated = prev.map((w) => {
         const l = newLayout.find((item) => item.i === w.id);
@@ -262,7 +204,7 @@ function App() {
       saveToFile(updated);
       return updated;
     });
-    setLayouts((prev) => [...prev, { i: id, x: 0, y: Infinity, w: info.defaultColSpan, h: info.defaultRowSpan, minW: 1, minH: 1 }]);
+    setLayouts((prev) => [...prev, { i: id, x: 0, y: Infinity, w: info.defaultColSpan, h: info.defaultRowSpan, minW: 1, minH: 1 } as LayoutItem]);
     setShowMenu(false);
   };
 
@@ -409,10 +351,8 @@ function App() {
         margin={[0, 0]}
         containerPadding={[0, 0]}
         onLayoutChange={(layout) => onLayoutChange(layout)}
-        isDraggable={true}
-        isResizable={true}
-        draggableHandle=".widget-header"
-        resizeHandles={['se']}
+        dragConfig={{ handle: '.widget-header' }}
+        resizeConfig={{ handles: ['se'] }}
         compactor={getCompactor(null, false, true)}
         width={containerWidth}
       >

@@ -1,16 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { WidgetSettings } from '../../shared/types';
 
-// 类型声明
-declare global {
-  interface Window {
-    electronAPI?: {
-      onSystemData: (callback: (data: any) => void) => void;
-      offSystemData: () => void;
-    };
-  }
-}
-
 // 系统监控专属配置
 interface SystemSettings extends WidgetSettings {
   ringSize?: number;

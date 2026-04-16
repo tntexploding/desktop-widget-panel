@@ -39,21 +39,7 @@ const EMOJI_LIST = [
   '😈','👻','💀','🤡','🐶','🐱','🌈','🍕',
 ];
 
-declare global {
-  interface Window {
-    electronAPI?: {
-      startQQBridge: (config: any) => Promise<any>;
-      stopQQBridge: () => Promise<any>;
-      getQQBridgeStatus: () => Promise<any>;
-      sendQQMessage: (data: any) => Promise<any>;
-      getQQMessages: (data: any) => Promise<any>;
-      proxyImage: (url: string) => Promise<string>;
-      onQQMessage: (callback: (data: any) => void) => void;
-      offQQMessage: () => void;
-      [key: string]: any;
-    };
-  }
-}
+
 
 // 代理图片组件
 function ProxyImage({ url, onOpenViewer }: { url: string; onOpenViewer: (src: string, originalUrl: string) => void }) {
