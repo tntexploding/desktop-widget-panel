@@ -52,6 +52,7 @@ function App() {
   const appRef = useRef<HTMLDivElement>(null);
   const saveTimerRef = useRef<NodeJS.Timeout | null>(null);
   const panelSaveTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const isDraggingRef = useRef(false);
 
   // 监听窗口大小变化
   useEffect(() => {
@@ -137,13 +138,15 @@ function App() {
   const containerWidth = cellSize * COLS;
 
   // 布局变化时同步更新 widgets 状态并自动保存
-  const onLayoutChange = (newLayout: readonly LayoutItem[]) => {
+  const onLayoutChange = useCallback((newLayout: readonly LayoutItem[]) => {
     // 过滤掉含 NaN 的异常布局项
     const safeLayout = newLayout.filter(
       (l) => !isNaN(l.x) && !isNaN(l.y) && !isNaN(l.w) && !isNaN(l.h)
     );
     if (safeLayout.length === 0) return;
     setLayouts([...safeLayout]);
+    // During drag/resize, skip heavy widget state updates
+    if (isDraggingRef.current) return;
     setWidgets((prev) => {
       const updated = prev.map((w) => {
         const l = safeLayout.find((item) => item.i === w.id);
@@ -153,7 +156,28 @@ function App() {
       saveToFile(updated);
       return updated;
     });
-  };
+  }, [saveToFile]);
+
+  // Sync widget state when drag/resize ends
+  const onDragResizeStop = useCallback(() => {
+    isDraggingRef.current = false;
+    setLayouts((currentLayouts) => {
+      setWidgets((prev) => {
+        const updated = prev.map((w) => {
+          const l = currentLayouts.find((item) => item.i === w.id);
+          if (!l) return w;
+          return { ...w, gridColumn: l.x, gridRow: l.y, colSpan: l.w, rowSpan: l.h };
+        });
+        saveToFile(updated);
+        return updated;
+      });
+      return currentLayouts;
+    });
+  }, [saveToFile]);
+
+  const onDragResizeStart = useCallback(() => {
+    isDraggingRef.current = true;
+  }, []);
 
   // 更新磁贴设置（实时预览）
   const updateWidgetSettings = (id: string, newSettings: any) => {
@@ -356,6 +380,10 @@ function App() {
         margin={[0, 0]}
         containerPadding={[0, 0]}
         onLayoutChange={(layout) => onLayoutChange(layout)}
+        onDragStart={onDragResizeStart}
+        onResizeStart={onDragResizeStart}
+        onDragStop={onDragResizeStop}
+        onResizeStop={onDragResizeStop}
         dragConfig={{ handle: '.widget-header' }}
         resizeConfig={{ handles: ['se'] }}
         compactor={getCompactor(null, false, true)}
