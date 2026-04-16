@@ -5,6 +5,7 @@ import * as http from 'http';
 import * as https from 'https';
 import { exec, ChildProcess } from 'child_process';
 import { app } from 'electron';
+import { sendMessage } from './qq-bridge';
 
 // ===== 数据结构 =====
 
@@ -34,10 +35,13 @@ export interface TaskConfig {
   name: string;
   enabled: boolean;
   // 执行目标
-  target: string;           // exe/bat/url/命令
-  targetType: 'file' | 'url' | 'command';
+  target: string;           // exe/bat/url/命令/QQ消息内容
+  targetType: 'file' | 'url' | 'command' | 'qqmessage';
   args?: string;            // 命令行参数
   workDir?: string;         // 工作目录
+  // QQ message fields
+  qqMessageType?: 'group' | 'private';  // QQ target type
+  qqMessageTarget?: string;             // QQ group/user ID
   // 调度
   triggerType: TaskTriggerType;
   triggerTime?: string;     // ISO datetime (once), HH:mm (daily)
@@ -228,6 +232,34 @@ async function executeTask(task: TaskConfig): Promise<{ success: boolean; output
   await sendNotification(task, 'start', '');
 
   try {
+    if (task.targetType === 'qqmessage') {
+      // QQ message task: send message via QQ Bridge
+      const qqType = (task.qqMessageType || 'group') as 'group' | 'private';
+      const qqId = Number(task.qqMessageTarget);
+      if (!qqId) {
+        logEntry('error', 'QQ target ID not set');
+        await sendNotification(task, 'error', 'QQ target ID not set');
+        return { success: false, output: '', error: 'QQ target ID not set' };
+      }
+      try {
+        const result = await sendMessage(qqType, qqId, task.target);
+        if (result && (result.status === 'ok' || result.retcode === 0)) {
+          logEntry('success', `Message sent to ${qqType} ${qqId}`);
+          await sendNotification(task, 'success', `Message sent to ${qqType} ${qqId}`);
+          return { success: true, output: `Message sent to ${qqType} ${qqId}` };
+        } else {
+          const err = result?.message || result?.wording || 'Send failed';
+          logEntry('error', err);
+          await sendNotification(task, 'error', err);
+          return { success: false, output: '', error: err };
+        }
+      } catch (e: any) {
+        logEntry('error', e.message);
+        await sendNotification(task, 'error', e.message);
+        return { success: false, output: '', error: e.message };
+      }
+    }
+
     if (task.targetType === 'url') {
       await shell.openExternal(task.target);
       logEntry('success', '已打开 URL');

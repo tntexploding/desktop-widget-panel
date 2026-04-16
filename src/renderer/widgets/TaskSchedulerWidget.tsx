@@ -26,9 +26,11 @@ interface TaskConfig {
   name: string;
   enabled: boolean;
   target: string;
-  targetType: 'file' | 'url' | 'command';
+  targetType: 'file' | 'url' | 'command' | 'qqmessage';
   args?: string;
   workDir?: string;
+  qqMessageType?: 'group' | 'private';
+  qqMessageTarget?: string;
   triggerType: TaskTriggerType;
   triggerTime?: string;
   triggerDays?: number[];
@@ -87,6 +89,8 @@ const defaultTask = (): Omit<TaskConfig, 'id'> => ({
   targetType: 'file',
   args: '',
   workDir: '',
+  qqMessageType: 'group',
+  qqMessageTarget: '',
   triggerType: 'daily',
   triggerTime: '09:00',
   triggerDays: [1, 2, 3, 4, 5],
@@ -157,12 +161,34 @@ function TaskForm({ initial, onSave, onCancel, isEdit }: TaskFormProps) {
           <option value="file">文件/程序</option>
           <option value="url">URL</option>
           <option value="command">命令</option>
+          <option value="qqmessage">QQ 消息</option>
         </select>
       </div>
-      <div className="task-form-row">
-        <span className="task-form-label">目标</span>
-        <input className="task-form-input" value={form.target} onChange={(e) => update({ target: e.target.value })} placeholder={form.targetType === 'url' ? 'https://...' : form.targetType === 'command' ? '命令行' : '文件路径'} />
-      </div>
+      {form.targetType === 'qqmessage' && (
+        <>
+          <div className="task-form-row">
+            <span className="task-form-label">发送到</span>
+            <select className="task-form-select" value={form.qqMessageType || 'group'} onChange={(e) => update({ qqMessageType: e.target.value as any })}>
+              <option value="group">群聊</option>
+              <option value="private">好友</option>
+            </select>
+          </div>
+          <div className="task-form-row">
+            <span className="task-form-label">目标 ID</span>
+            <input className="task-form-input" value={form.qqMessageTarget || ''} onChange={(e) => update({ qqMessageTarget: e.target.value })} placeholder="群号或 QQ 号" />
+          </div>
+          <div className="task-form-row">
+            <span className="task-form-label">消息内容</span>
+            <textarea className="task-form-textarea" value={form.target} onChange={(e) => update({ target: e.target.value })} placeholder="要发送的消息内容" rows={3} />
+          </div>
+        </>
+      )}
+      {form.targetType !== 'qqmessage' && (
+        <div className="task-form-row">
+          <span className="task-form-label">目标</span>
+          <input className="task-form-input" value={form.target} onChange={(e) => update({ target: e.target.value })} placeholder={form.targetType === 'url' ? 'https://...' : form.targetType === 'command' ? '命令行' : '文件路径'} />
+        </div>
+      )}
       {form.targetType === 'command' && (
         <>
           <div className="task-form-row">
@@ -599,6 +625,7 @@ function TaskSchedulerWidget({ settings, onSettingsChange }: {
           initial={editingTask ? {
             name: editingTask.name, enabled: editingTask.enabled, target: editingTask.target,
             targetType: editingTask.targetType, args: editingTask.args, workDir: editingTask.workDir,
+            qqMessageType: editingTask.qqMessageType, qqMessageTarget: editingTask.qqMessageTarget,
             triggerType: editingTask.triggerType, triggerTime: editingTask.triggerTime,
             triggerDays: editingTask.triggerDays, triggerInterval: editingTask.triggerInterval,
             notify: editingTask.notify || { ...defaultNotify },

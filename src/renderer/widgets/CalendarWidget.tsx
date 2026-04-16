@@ -662,17 +662,39 @@ function CalendarWidget({ settings, onSettingsChange }: CalendarWidgetProps) {
   const filteredEvents = useMemo((): ExpandedEvent[] => {
     switch (view) {
       case 'today': {
+        // Today view: expand recurring events to show today's instances
         const dayEnd = new Date(todayStart);
         dayEnd.setDate(dayEnd.getDate() + 1);
         return expandRecurringEvents(events, todayStart, dayEnd);
       }
       case 'week':
-        return expandRecurringEvents(events, todayStart, weekEnd);
       case 'all': {
-        // 展开未来90天
-        const futureEnd = new Date(todayStart);
-        futureEnd.setDate(futureEnd.getDate() + 90);
-        return expandRecurringEvents(events, todayStart, futureEnd);
+        // Week/All view: show recurring events only once (as template)
+        const result: ExpandedEvent[] = [];
+        for (const evt of events) {
+          if (evt.recurrence !== 'none') {
+            // Show recurring event as a single entry with its original start time
+            result.push({
+              ...evt,
+              instanceDate: new Date(evt.start),
+              isRecurring: true,
+            });
+          } else {
+            // Non-recurring: only show if within range
+            const evtStart = new Date(evt.start);
+            const rangeEnd = view === 'week' ? weekEnd : new Date(todayStart.getTime() + 90 * 86400000);
+            if (evtStart >= todayStart || new Date(evt.end) >= todayStart) {
+              if (evtStart <= rangeEnd) {
+                result.push({
+                  ...evt,
+                  instanceDate: evtStart,
+                  isRecurring: false,
+                });
+              }
+            }
+          }
+        }
+        return result.sort((a, b) => a.instanceDate.getTime() - b.instanceDate.getTime());
       }
     }
   }, [events, view]);
