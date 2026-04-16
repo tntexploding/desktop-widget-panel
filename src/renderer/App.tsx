@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { ResponsiveGridLayout, getCompactor, bottom } from 'react-grid-layout';
+import { ResponsiveGridLayout, getCompactor } from 'react-grid-layout';
 import type { LayoutItem } from 'react-grid-layout';
 import 'react-grid-layout/css/styles.css';
 import 'react-resizable/css/styles.css';
@@ -199,9 +199,9 @@ function App() {
       type,
       title: info.label,
       gridColumn: 0,
-      gridRow: bottom(layouts), // 放到当前布局最底部
-      colSpan: info.defaultColSpan,
-      rowSpan: info.defaultRowSpan,
+      gridRow: 0,
+      colSpan: Math.min(info.defaultColSpan, 3),
+      rowSpan: Math.min(info.defaultRowSpan, 4),
       settings: type === 'api' ? { url: '', interval: 30000, displayFields: [] } : {},
     };
     setWidgets((prev) => {
@@ -209,10 +209,7 @@ function App() {
       saveToFile(updated);
       return updated;
     });
-    setLayouts((prev) => {
-      const y = bottom(prev);
-      return [...prev, { i: id, x: 0, y, w: info.defaultColSpan, h: info.defaultRowSpan, minW: 1, minH: 1 } as LayoutItem];
-    });
+    setLayouts((prev) => [...prev, { i: id, x: 0, y: 0, w: Math.min(info.defaultColSpan, 3), h: Math.min(info.defaultRowSpan, 4), minW: 1, minH: 1 } as LayoutItem]);
     setShowMenu(false);
   };
 
