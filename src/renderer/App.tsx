@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { ResponsiveGridLayout, getCompactor } from 'react-grid-layout';
+import { ResponsiveGridLayout, getCompactor, bottom } from 'react-grid-layout';
 import type { LayoutItem } from 'react-grid-layout';
 import 'react-grid-layout/css/styles.css';
 import 'react-resizable/css/styles.css';
@@ -199,7 +199,7 @@ function App() {
       type,
       title: info.label,
       gridColumn: 0,
-      gridRow: 9999, // 放到底部，由 compactor 自动上移
+      gridRow: bottom(layouts), // 放到当前布局最底部
       colSpan: info.defaultColSpan,
       rowSpan: info.defaultRowSpan,
       settings: type === 'api' ? { url: '', interval: 30000, displayFields: [] } : {},
@@ -209,7 +209,10 @@ function App() {
       saveToFile(updated);
       return updated;
     });
-    setLayouts((prev) => [...prev, { i: id, x: 0, y: 9999, w: info.defaultColSpan, h: info.defaultRowSpan, minW: 1, minH: 1 } as LayoutItem]);
+    setLayouts((prev) => {
+      const y = bottom(prev);
+      return [...prev, { i: id, x: 0, y, w: info.defaultColSpan, h: info.defaultRowSpan, minW: 1, minH: 1 } as LayoutItem];
+    });
     setShowMenu(false);
   };
 
@@ -358,7 +361,7 @@ function App() {
         onLayoutChange={(layout) => onLayoutChange(layout)}
         dragConfig={{ handle: '.widget-header' }}
         resizeConfig={{ handles: ['se'] }}
-        compactor={getCompactor(null, false, true)}
+        compactor={getCompactor('vertical', false, false)}
         width={containerWidth}
       >
         {widgets.map((config) => {
