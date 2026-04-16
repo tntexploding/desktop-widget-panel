@@ -412,16 +412,29 @@ function TaskSchedulerWidget({ settings, onSettingsChange }: {
     if (!window.electronAPI) return;
     if (task.syncToCalendar) {
       const recurrenceMap: Record<string, string> = { once: 'none', daily: 'daily', weekly: 'weekly', interval: 'persistent' };
+
+      // Build start time from task trigger config
+      let startTime: string;
+      if (task.triggerType === 'once' && task.triggerTime) {
+        // once: triggerTime is already a full datetime-local string
+        startTime = task.triggerTime;
+      } else if ((task.triggerType === 'daily' || task.triggerType === 'weekly') && task.triggerTime) {
+        // daily/weekly: triggerTime is "HH:MM", combine with today's date
+        const today = new Date().toISOString().slice(0, 10); // YYYY-MM-DD
+        startTime = `${today}T${task.triggerTime}`;
+      } else {
+        startTime = new Date().toISOString().slice(0, 16);
+      }
+
+      const startDate = new Date(startTime);
+      const endTime = new Date(startDate.getTime() + 300000).toISOString().slice(0, 16);
+
       window.electronAPI.addCalendarEvent({
         id: `task-cal-${task.id}`,
         title: `⚙ ${task.name}`,
         description: `自动任务: ${task.target}`,
-        start: task.triggerType === 'once' && task.triggerTime
-          ? task.triggerTime
-          : new Date().toISOString().slice(0, 16),
-        end: task.triggerType === 'once' && task.triggerTime
-          ? new Date(new Date(task.triggerTime).getTime() + 300000).toISOString().slice(0, 16)
-          : new Date(Date.now() + 300000).toISOString().slice(0, 16),
+        start: startTime,
+        end: endTime,
         color: '#e8a735',
         allDay: false,
         recurrence: recurrenceMap[task.triggerType] || 'none',
