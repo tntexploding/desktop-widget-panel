@@ -10,7 +10,8 @@ console.log('[dev] Starting Electron...');
 const electronPath = path.join(__dirname, '..', 'node_modules', '.bin', 'electron.cmd');
 const child = spawn(electronPath, ['.'], {
   stdio: 'inherit',
-  cwd: path.join(__dirname, '..')
+  cwd: path.join(__dirname, '..'),
+  shell: true
 });
 
 child.on('close', (code) => {
