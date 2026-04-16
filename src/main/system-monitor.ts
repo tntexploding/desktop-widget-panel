@@ -3,6 +3,12 @@ import { BrowserWindow } from 'electron';
 
 let timerId: NodeJS.Timeout | undefined;
 
+// Cache process data separately (heavy operation)
+let cachedTopCpuProcs: { name: string; cpu: number }[] = [];
+let cachedTopMemProcs: { name: string; mem: number; memBytes: number }[] = [];
+let processTickCounter = 0;
+const PROCESS_REFRESH_INTERVAL = 5; // refresh process list every N ticks
+
 // 获取所有活跃窗口用于广播
 function getAllWindows(): BrowserWindow[] {
   return BrowserWindow.getAllWindows().filter(w => !w.isDestroyed());
@@ -30,34 +36,34 @@ export interface SystemData {
 export function startSystemMonitor(_window: BrowserWindow, interval = 2000) {
   const update = async () => {
     try {
-      // 并行获取所有数据
-      const [cpuLoad, mem, processes, netStats] = await Promise.all([
+      // Fetch lightweight data every tick
+      const [cpuLoad, mem, netStats] = await Promise.all([
         si.currentLoad(),
         si.mem(),
-        si.processes(),
         si.networkStats(),
       ]);
 
-      // 过滤掉系统空闲进程
-      const filtered = processes.list.filter(
-        (p) => !p.name.toLowerCase().includes('idle') && p.name !== 'System Idle Process'
-      );
-
-      // CPU 占用前 5 的进程
-      const topCpuProcs = filtered
-        .sort((a, b) => b.cpu - a.cpu)
-        .slice(0, 5)
-        .map((p) => ({ name: p.name, cpu: Math.round(p.cpu * 10) / 10 }));
-
-      // 内存占用前 5 的进程（mem 是百分比，转换为实际 GB）
-      const topMemProcs = filtered
-        .sort((a, b) => b.mem - a.mem)
-        .slice(0, 5)
-        .map((p) => ({
-          name: p.name,
-          mem: Math.round(p.mem * 10) / 10,
-          memBytes: Math.round((p.mem / 100) * mem.total),
-        }));
+      // Fetch heavy process list less frequently
+      processTickCounter++;
+      if (processTickCounter >= PROCESS_REFRESH_INTERVAL || cachedTopCpuProcs.length === 0) {
+        processTickCounter = 0;
+        const processes = await si.processes();
+        const filtered = processes.list.filter(
+          (p) => !p.name.toLowerCase().includes('idle') && p.name !== 'System Idle Process'
+        );
+        cachedTopCpuProcs = filtered
+          .sort((a, b) => b.cpu - a.cpu)
+          .slice(0, 5)
+          .map((p) => ({ name: p.name, cpu: Math.round(p.cpu * 10) / 10 }));
+        cachedTopMemProcs = filtered
+          .sort((a, b) => b.mem - a.mem)
+          .slice(0, 5)
+          .map((p) => ({
+            name: p.name,
+            mem: Math.round(p.mem * 10) / 10,
+            memBytes: Math.round((p.mem / 100) * mem.total),
+          }));
+      }
 
       // 取第一个网络接口
       const net = netStats[0] || { rx_sec: 0, tx_sec: 0, rx_bytes: 0, tx_bytes: 0, iface: 'unknown' };
@@ -65,12 +71,12 @@ export function startSystemMonitor(_window: BrowserWindow, interval = 2000) {
       const data: SystemData = {
         cpu: {
           usage: Math.round(cpuLoad.currentLoad * 10) / 10,
-          processes: topCpuProcs,
+          processes: cachedTopCpuProcs,
         },
         memory: {
           used: mem.used,
           total: mem.total,
-          processes: topMemProcs,
+          processes: cachedTopMemProcs,
         },
         network: {
           rxSec: net.rx_sec || 0,

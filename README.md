@@ -23,8 +23,11 @@ Windows 桌面磁贴面板程序，基于 Electron + React + TypeScript 构建�
 # 安装依赖
 npm install
 
-# 开发模式（Vite + Electron 并行）
+# 开发模式（Vite + Electron 并行），运行后直接启动程序
 npm run dev
+
+# 或单独启动vite，便于构建测试
+npx vite
 
 # 构建主进程
 npm run build
