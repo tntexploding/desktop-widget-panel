@@ -21,7 +21,6 @@ let isOnTop = false;
 let activeDisplayIds: Set<number> = new Set();
 
 const { startSystemMonitor, stopSystemMonitor } = require('./system-monitor');
-let monitorStarted = false;
 
 function togglePanel() {
   if (windows.size === 0) return;
@@ -67,17 +66,10 @@ function createWindowForDisplay(display: Electron.Display) {
 
   win.setAlwaysOnTop(isOnTop, isOnTop ? 'floating' : undefined as any);
 
-  // 启动系统监控（广播给所有窗口，只需启动一次）
-  if (!monitorStarted) {
-    startSystemMonitor(win, 2000);
-    monitorStarted = true;
-  }
-
   win.on('closed', () => {
     windows.delete(display.id);
     if (windows.size === 0) {
       stopSystemMonitor();
-      monitorStarted = false;
     }
   });
 
@@ -149,6 +141,17 @@ function createTray() {
 app.whenReady().then(() => {
   registerStorageHandlers();
   registerPluginHandlers();
+
+  // System monitor: start/stop on demand from renderer
+  ipcMain.handle('monitor:start', () => {
+    const win = BrowserWindow.getAllWindows().find(w => !w.isDestroyed());
+    if (win) startSystemMonitor(win, 3000);
+    return { success: true };
+  });
+  ipcMain.handle('monitor:stop', () => {
+    stopSystemMonitor();
+    return { success: true };
+  });
 
   // QQ Bridge IPC
   let qqBridgeRunning = false;

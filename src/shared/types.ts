@@ -2,6 +2,8 @@
 export interface ElectronAPI {
   platform: string;
   // 系统监控
+  startMonitor: () => Promise<any>;
+  stopMonitor: () => Promise<any>;
   onSystemData: (callback: (data: any) => void) => void;
   offSystemData: () => void;
   // 布局持久化

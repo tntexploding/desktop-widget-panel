@@ -189,6 +189,8 @@ function SystemWidget({ settings }: { settings?: SystemSettings }) {
 
   useEffect(() => {
     if (window.electronAPI?.onSystemData) {
+      // Start monitor on demand
+      window.electronAPI.startMonitor?.();
       window.electronAPI.onSystemData((data) => {
         setResources(parseRealData(data));
         setNetwork({
@@ -196,7 +198,10 @@ function SystemWidget({ settings }: { settings?: SystemSettings }) {
           txSec: data.network.txSec,
         });
       });
-      return () => window.electronAPI?.offSystemData();
+      return () => {
+        window.electronAPI?.offSystemData();
+        window.electronAPI?.stopMonitor?.();
+      };
     }
     const timer = setInterval(() => setResources(getSimulatedData()), 2000);
     return () => clearInterval(timer);

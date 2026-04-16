@@ -3,6 +3,8 @@ import { contextBridge, ipcRenderer } from 'electron';
 contextBridge.exposeInMainWorld('electronAPI', {
   platform: process.platform,
   // 系统监控
+  startMonitor: () => ipcRenderer.invoke('monitor:start'),
+  stopMonitor: () => ipcRenderer.invoke('monitor:stop'),
   onSystemData: (callback: (data: any) => void) => {
     ipcRenderer.on('system-data', (_event, data) => callback(data));
   },
