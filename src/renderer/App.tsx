@@ -132,16 +132,21 @@ function App() {
 
   // 计算正方形单元格边长
   // GAP=0, PAD=0, 所以 cellSize = gridWidth / COLS
-  const cellSize = Math.floor(gridWidth / COLS);
+  const cellSize = Math.floor(gridWidth / COLS) || 1;
   const ROW_HEIGHT = cellSize;
   const containerWidth = cellSize * COLS;
 
   // 布局变化时同步更新 widgets 状态并自动保存
   const onLayoutChange = (newLayout: readonly LayoutItem[]) => {
-    setLayouts([...newLayout]);
+    // 过滤掉含 NaN 的异常布局项
+    const safeLayout = newLayout.filter(
+      (l) => !isNaN(l.x) && !isNaN(l.y) && !isNaN(l.w) && !isNaN(l.h)
+    );
+    if (safeLayout.length === 0) return;
+    setLayouts([...safeLayout]);
     setWidgets((prev) => {
       const updated = prev.map((w) => {
-        const l = newLayout.find((item) => item.i === w.id);
+        const l = safeLayout.find((item) => item.i === w.id);
         if (!l) return w;
         return { ...w, gridColumn: l.x, gridRow: l.y, colSpan: l.w, rowSpan: l.h };
       });
@@ -194,7 +199,7 @@ function App() {
       type,
       title: info.label,
       gridColumn: 0,
-      gridRow: Infinity, // react-grid-layout 会自动放到底部
+      gridRow: 9999, // 放到底部，由 compactor 自动上移
       colSpan: info.defaultColSpan,
       rowSpan: info.defaultRowSpan,
       settings: type === 'api' ? { url: '', interval: 30000, displayFields: [] } : {},
@@ -204,7 +209,7 @@ function App() {
       saveToFile(updated);
       return updated;
     });
-    setLayouts((prev) => [...prev, { i: id, x: 0, y: Infinity, w: info.defaultColSpan, h: info.defaultRowSpan, minW: 1, minH: 1 } as LayoutItem]);
+    setLayouts((prev) => [...prev, { i: id, x: 0, y: 9999, w: info.defaultColSpan, h: info.defaultRowSpan, minW: 1, minH: 1 } as LayoutItem]);
     setShowMenu(false);
   };
 

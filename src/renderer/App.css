@@ -60,6 +60,8 @@ html, body, #root {
   padding: 0;
   position: relative;
   z-index: 1;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 /* react-grid-layout 拖拽占位符 */
