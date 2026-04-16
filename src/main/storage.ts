@@ -106,10 +106,10 @@ function loadWidgetFile(id: string): WidgetFile | null {
   return null;
 }
 
-function saveWidgetFile(widget: WidgetFile): boolean {
+async function saveWidgetFile(widget: WidgetFile): Promise<boolean> {
   const filePath = path.join(getWidgetsDir(), `${widget.id}.json`);
   try {
-    fs.writeFileSync(filePath, JSON.stringify(widget, null, 2), 'utf-8');
+    await fs.promises.writeFile(filePath, JSON.stringify(widget, null, 2), 'utf-8');
     return true;
   } catch (e) {
     console.error(`Failed to save widget ${widget.id}:`, e);
@@ -146,10 +146,10 @@ function loadLayoutFile(): LayoutFile {
   return defaultLayout;
 }
 
-function saveLayoutFile(layout: LayoutFile): boolean {
+async function saveLayoutFile(layout: LayoutFile): Promise<boolean> {
   const filePath = getLayoutPath();
   try {
-    fs.writeFileSync(filePath, JSON.stringify(layout, null, 2), 'utf-8');
+    await fs.promises.writeFile(filePath, JSON.stringify(layout, null, 2), 'utf-8');
     return true;
   } catch (e) {
     console.error('Failed to save layout:', e);
@@ -170,11 +170,11 @@ function loadPanelSettings(): Record<string, any> | null {
   return null;
 }
 
-function savePanelSettings(settings: Record<string, any>): boolean {
+async function savePanelSettings(settings: Record<string, any>): Promise<boolean> {
   const filePath = getPanelSettingsPath();
   try {
     ensureDirs();
-    fs.writeFileSync(filePath, JSON.stringify(settings, null, 2), 'utf-8');
+    await fs.promises.writeFile(filePath, JSON.stringify(settings, null, 2), 'utf-8');
     return true;
   } catch (e) {
     console.error('Failed to save panel settings:', e);

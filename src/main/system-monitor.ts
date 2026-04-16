@@ -33,7 +33,7 @@ export interface SystemData {
   };
 }
 
-export function startSystemMonitor(_window: BrowserWindow, interval = 2000) {
+export function startSystemMonitor(_window: BrowserWindow, interval = 3000) {
   const update = async () => {
     try {
       // Fetch lightweight data every tick
@@ -96,14 +96,19 @@ export function startSystemMonitor(_window: BrowserWindow, interval = 2000) {
     }
   };
 
-  // 立即执行一次
-  update();
-  timerId = setInterval(update, interval);
+  // First update, then schedule next after completion to avoid overlap
+  const scheduleNext = () => {
+    timerId = setTimeout(async () => {
+      await update();
+      scheduleNext();
+    }, interval);
+  };
+  update().then(scheduleNext);
 }
 
 export function stopSystemMonitor() {
   if (timerId) {
-    clearInterval(timerId);
+    clearTimeout(timerId);
     timerId = undefined;
   }
 }
