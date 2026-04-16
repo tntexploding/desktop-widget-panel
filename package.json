@@ -1,0 +1,30 @@
+{
+  "name": "desktop-widget-panel",
+  "productName": "桌面小组件面板",
+  "version": "0.1.0",
+  "main": "dist/main/index.js",
+  "scripts": {
+    "dev": "concurrently \"npm run dev:react\" \"npm run dev:electron\"",
+    "dev:react": "vite",
+    "dev:electron": "node scripts/dev-electron.js",
+    "build": "npx tsc -p tsconfig.main.json",
+    "start": "npx electron ."
+  },
+  "dependencies": {
+    "react": "^18.2.0",
+    "react-dom": "^18.2.0",
+    "react-grid-layout": "^2.2.3",
+    "systeminformation": "^5.31.5"
+  },
+  "devDependencies": {
+    "@types/node": "^20.10.0",
+    "@types/react": "^18.2.0",
+    "@types/react-dom": "^18.2.0",
+    "@types/react-grid-layout": "^2.1.0",
+    "@vitejs/plugin-react": "^4.2.0",
+    "concurrently": "^8.2.0",
+    "electron": "^28.0.0",
+    "typescript": "^5.3.0",
+    "vite": "^5.0.0"
+  }
+}

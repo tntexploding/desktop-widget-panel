@@ -1,0 +1,46 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+out/
+
+# Runtime data
+panel-data/
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# OS files
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Editor / IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Environment
+.env
+.env.local
+.env.*.local
+
+# Electron build artifacts
+release/
+*.exe
+*.dmg
+*.AppImage
+*.snap
+
+# TypeScript cache
+*.tsbuildinfo
+
+# Misc
+.cache/
+*.bak

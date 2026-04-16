@@ -1,0 +1,1 @@
+{"type":"countdown","name":"倒计时","version":"1.0.0","author":"示例","description":"显示距离目标日期的倒计时","defaultColSpan":4,"defaultRowSpan":3,"defaultSettings":{"targetDate":"2026-01-01T00:00","label":"新年倒计时","showSeconds":true}}

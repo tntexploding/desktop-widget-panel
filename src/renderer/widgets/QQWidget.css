@@ -1,0 +1,283 @@
+.qq-widget {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  font-family: 'Microsoft YaHei', sans-serif;
+  overflow: hidden;
+}
+
+.qq-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 0;
+  font-size: 10px;
+  color: #3a7a9e;
+  border-bottom: 1px solid rgba(0, 150, 255, 0.08);
+  margin-bottom: 6px;
+  flex-shrink: 0;
+}
+
+.qq-status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.qq-status-dot.online {
+  background: #52e8a0;
+  box-shadow: 0 0 6px rgba(82, 232, 160, 0.5);
+}
+
+.qq-status-dot.offline {
+  background: #5a6a7e;
+}
+
+.qq-messages {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-right: 2px;
+}
+
+.qq-messages::-webkit-scrollbar {
+  width: 3px;
+}
+.qq-messages::-webkit-scrollbar-track {
+  background: transparent;
+}
+.qq-messages::-webkit-scrollbar-thumb {
+  background: rgba(0, 150, 255, 0.15);
+  border-radius: 2px;
+}
+
+.qq-msg {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+
+.qq-avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: 4px;
+  flex-shrink: 0;
+  border: 1px solid rgba(0, 150, 255, 0.2);
+  object-fit: cover;
+  background: rgba(0, 30, 60, 0.5);
+}
+
+.qq-msg-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.qq-msg-header {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin-bottom: 2px;
+}
+
+.qq-msg-name {
+  font-size: 11px;
+  font-weight: 700;
+  color: #6aacce;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 120px;
+}
+
+.qq-msg-time {
+  font-size: 9px;
+  color: #2a5a7e;
+  flex-shrink: 0;
+}
+
+.qq-msg-content {
+  font-size: 12px;
+  color: #c8dce8;
+  line-height: 1.4;
+  word-break: break-all;
+}
+
+.qq-msg-image {
+  display: block;
+  max-width: 180px;
+  max-height: 120px;
+  border-radius: 4px;
+  border: 1px solid rgba(0, 150, 255, 0.15);
+  margin: 4px 0;
+  cursor: pointer;
+  transition: border-color 0.2s, opacity 0.2s;
+  object-fit: contain;
+  background: rgba(0, 20, 40, 0.4);
+  /* 覆盖 react-grid-layout 默认的 .react-grid-item img { pointer-events: none } */
+  pointer-events: auto !important;
+  user-select: none;
+}
+
+.qq-msg-image:hover {
+  border-color: rgba(0, 180, 255, 0.4);
+  opacity: 0.9;
+}
+
+.qq-msg-face {
+  color: #e8a735;
+  font-size: 11px;
+}
+
+.qq-msg-at {
+  color: #00b4ff;
+  font-weight: 700;
+  font-size: 11px;
+  margin: 0 2px;
+}
+
+.qq-msg-reply {
+  color: #3a7a9e;
+  font-size: 10px;
+  font-style: italic;
+  margin-right: 4px;
+}
+
+/* 输入区域 */
+.qq-input-area {
+  display: flex;
+  gap: 4px;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(0, 150, 255, 0.08);
+  position: relative;
+  flex-shrink: 0;
+}
+
+.qq-input {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 8px;
+  background: rgba(0, 30, 60, 0.6);
+  border: 1px solid rgba(0, 150, 255, 0.2);
+  border-radius: 3px;
+  color: #c8dce8;
+  font-size: 12px;
+  font-family: 'Microsoft YaHei', sans-serif;
+  outline: none;
+  transition: border-color 0.2s;
+}
+
+.qq-input:focus {
+  border-color: rgba(0, 180, 255, 0.5);
+}
+
+.qq-input::placeholder {
+  color: #2a5a7e;
+}
+
+.qq-emoji-btn {
+  width: 28px;
+  height: 28px;
+  border: 1px solid rgba(0, 150, 255, 0.2);
+  border-radius: 3px;
+  background: rgba(0, 30, 60, 0.6);
+  color: #4a9ece;
+  font-size: 14px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.15s;
+  flex-shrink: 0;
+  padding: 0;
+}
+
+.qq-emoji-btn:hover {
+  border-color: #00b4ff;
+  color: #00b4ff;
+  background: rgba(0, 150, 255, 0.1);
+}
+
+.qq-send-btn {
+  padding: 0 10px;
+  height: 28px;
+  border: 1px solid rgba(0, 150, 255, 0.3);
+  border-radius: 3px;
+  background: rgba(0, 100, 200, 0.2);
+  color: #00b4ff;
+  font-size: 11px;
+  font-family: 'Microsoft YaHei', sans-serif;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s;
+  flex-shrink: 0;
+}
+
+.qq-send-btn:hover {
+  background: rgba(0, 150, 255, 0.25);
+  border-color: #00b4ff;
+  box-shadow: 0 0 8px rgba(0, 180, 255, 0.2);
+}
+
+.qq-send-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* Emoji 选择器 */
+.qq-emoji-picker {
+  position: absolute;
+  bottom: 40px;
+  left: 0;
+  right: 0;
+  background: rgba(0, 12, 24, 0.95);
+  border: 1px solid rgba(0, 150, 255, 0.3);
+  border-radius: 4px;
+  padding: 6px;
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 2px;
+  max-height: 120px;
+  overflow-y: auto;
+  z-index: 10;
+}
+
+.qq-emoji-picker::-webkit-scrollbar {
+  width: 3px;
+}
+.qq-emoji-picker::-webkit-scrollbar-thumb {
+  background: rgba(0, 150, 255, 0.15);
+  border-radius: 2px;
+}
+
+.qq-emoji-item {
+  width: 100%;
+  aspect-ratio: 1;
+  border: none;
+  background: none;
+  font-size: 16px;
+  cursor: pointer;
+  border-radius: 3px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.1s;
+}
+
+.qq-emoji-item:hover {
+  background: rgba(0, 150, 255, 0.15);
+}
+
+.qq-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1;
+  color: #2a5a7e;
+  font-size: 12px;
+}

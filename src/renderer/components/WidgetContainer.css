@@ -1,0 +1,117 @@
+.widget-container {
+  /* 磁贴填满整个格子区域 */
+  width: 100%;
+  height: 100%;
+  /* 内部 padding 产生视觉间距 */
+  padding: 2px;
+}
+
+.widget-inner {
+  background: var(--w-bg, rgba(0, 12, 24, 0.85));
+  border: var(--w-border-w, 2px) solid var(--w-border, rgba(0, 120, 200, 0.3));
+  border-radius: 0px;
+  color: var(--w-font-color, #c8dce8);
+  font-size: var(--w-font-size, 14px);
+  font-family: var(--w-font-family, 'Microsoft YaHei', sans-serif);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  position: relative;
+  transition: border-color 0.3s, box-shadow 0.3s;
+  box-shadow: var(--w-glow, none);
+  width: 100%;
+  height: 100%;
+}
+
+/* 左上角装饰线 */
+.widget-inner::before {
+  content: '';
+  position: absolute;
+  top: calc(var(--w-border-w, 2px) * -1);
+  left: calc(var(--w-border-w, 2px) * -1);
+  width: 24px;
+  height: 3px;
+  background: var(--w-accent, #00b4ff);
+  z-index: 1;
+}
+
+.widget-inner::after {
+  content: '';
+  position: absolute;
+  top: calc(var(--w-border-w, 2px) * -1);
+  left: calc(var(--w-border-w, 2px) * -1);
+  width: 3px;
+  height: 18px;
+  background: var(--w-accent, #00b4ff);
+  z-index: 1;
+}
+
+.widget-inner:hover {
+  border-color: var(--w-accent, rgba(0, 180, 255, 0.6));
+  box-shadow: var(--w-glow, none), 0 0 10px rgba(0, 120, 255, 0.1);
+}
+
+.widget-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 5px 10px;
+  background: var(--w-header-bg, rgba(0, 80, 180, 0.15));
+  border-bottom: var(--w-border-w, 2px) solid var(--w-border, rgba(0, 120, 200, 0.3));
+  cursor: grab;
+}
+
+.widget-header:active {
+  cursor: grabbing;
+}
+
+.widget-title {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 1.5px;
+  color: var(--w-title-color, #4a9ece);
+  font-family: 'Microsoft YaHei', sans-serif;
+  font-weight: 700;
+}
+
+.widget-size {
+  font-size: 10px;
+  color: #3a6a8e;
+  font-family: 'Microsoft YaHei', monospace;
+  font-weight: 500;
+  margin-left: auto;
+  margin-right: 8px;
+}
+
+.widget-remove {
+  background: none;
+  border: none;
+  color: #4a6a7e;
+  cursor: pointer;
+  font-size: 14px;
+  padding: 0 4px;
+  transition: color 0.2s;
+}
+
+.widget-remove:hover {
+  color: #ff4d4f;
+}
+
+.widget-body {
+  flex: 1;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  overflow: hidden;
+  min-height: 0;
+}
+
+/* 防止输入框内的鼠标操作触发磁贴拖拽 */
+.widget-body input,
+.widget-body textarea,
+.widget-body select,
+.widget-body [contenteditable] {
+  -webkit-user-select: text;
+  user-select: text;
+}
