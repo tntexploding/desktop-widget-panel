@@ -52,7 +52,7 @@ export const widgetTypes: { type: string; label: string; defaultColSpan: number;
 export function registerPlugin(plugin: LoadedPlugin) {
   // 防止覆盖内置磁贴
   if (widgetRegistry[plugin.type] && !widgetTypes.find((w) => w.type === plugin.type && w.isPlugin)) {
-    console.warn(`[Plugin] 类型 "${plugin.type}" 与内置磁贴冲突，已跳过`);
+    console.warn(`[Plugin] type "${plugin.type}" conflicts with built-in widget, skipped`);
     return false;
   }
   widgetRegistry[plugin.type] = plugin.Widget;
@@ -78,6 +78,6 @@ export function registerPlugins(plugins: LoadedPlugin[]) {
   for (const plugin of plugins) {
     if (registerPlugin(plugin)) count++;
   }
-  console.log(`[Plugin] 已注册 ${count} 个插件磁贴`);
+  console.log(`[Plugin] registered ${count} plugin widget(s)`);
   return count;
 }

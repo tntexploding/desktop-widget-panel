@@ -78,7 +78,7 @@ function LauncherWidget({ settings, onSettingsChange }: {
     if (!window.electronAPI?.launchApp) return;
     window.electronAPI.launchApp(item.target).then((result) => {
       if (!result.success) {
-        console.error('[Launcher] 启动失败:', result.error);
+        console.error('[Launcher] launch failed:', result.error);
       }
     });
   }, []);

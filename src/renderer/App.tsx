@@ -70,7 +70,7 @@ function App() {
           registerPlugins(plugins);
         }
       } catch (e) {
-        console.error('[App] 加载插件失败:', e);
+        console.error('[App] failed to load plugins:', e);
       }
 
       // 2. 再加载布局（此时插件组件已注册，可以正常渲染）

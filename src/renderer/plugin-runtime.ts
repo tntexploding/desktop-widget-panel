@@ -72,7 +72,7 @@ function executePluginCode(code: string, pluginType: string): any {
 
     return moduleObj.exports;
   } catch (e: any) {
-    console.error(`[Plugin Runtime] 执行插件 ${pluginType} 失败:`, e.message);
+    console.error(`[Plugin Runtime] failed to execute plugin ${pluginType}:`, e.message);
     return null;
   }
 }
@@ -167,14 +167,14 @@ export async function loadAllPlugins(): Promise<LoadedPlugin[]> {
       try {
         const plugin = loadPlugin(data);
         loaded.push(plugin);
-        console.log(`[Plugin Runtime] 已注册: ${plugin.type} (${plugin.label})`);
+        console.log(`[Plugin Runtime] registered: ${plugin.type} (${plugin.label})`);
       } catch (e: any) {
-        console.error(`[Plugin Runtime] 加载插件 ${data.manifest.type} 失败:`, e.message);
+        console.error(`[Plugin Runtime] failed to load plugin ${data.manifest.type}:`, e.message);
       }
     }
     return loaded;
   } catch (e: any) {
-    console.error('[Plugin Runtime] 加载插件列表失败:', e.message);
+    console.error('[Plugin Runtime] failed to load plugin list:', e.message);
     return [];
   }
 }

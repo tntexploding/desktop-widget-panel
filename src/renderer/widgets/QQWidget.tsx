@@ -156,9 +156,9 @@ function QQWidget({ settings }: { settings?: Partial<QQWidgetSettings> }) {
           napcatApiUrl: config.napcatApiUrl,
         });
         setBridgeOnline(result.success);
-        console.log('[QQ Widget] Bridge 启动:', result);
+        console.log('[QQ Widget] Bridge started:', result);
       } catch (e) {
-        console.error('[QQ Widget] Bridge 启动失败:', e);
+        console.error('[QQ Widget] Bridge start failed:', e);
         setBridgeOnline(false);
       }
     };
@@ -199,7 +199,7 @@ function QQWidget({ settings }: { settings?: Partial<QQWidgetSettings> }) {
           setMessages(data.messages);
           setBridgeOnline(true);
         } else if (data.error) {
-          console.warn('[QQ Widget] 获取消息:', data.error);
+          console.warn('[QQ Widget] get messages:', data.error);
         }
       } catch {
         // NapCat 可能未运行
@@ -228,13 +228,13 @@ function QQWidget({ settings }: { settings?: Partial<QQWidgetSettings> }) {
         id: Number(config.targetId),
         content: inputText,
       });
-      console.log('[QQ Widget] 发送结果:', result);
+      console.log('[QQ Widget] send result:', result);
       if (result.status === 'ok' || result.retcode === 0) {
         setInputText('');
         setShowEmoji(false);
       }
     } catch (e) {
-      console.error('发送失败:', e);
+      console.error('[QQ Widget] send failed:', e);
     } finally {
       setSending(false);
     }

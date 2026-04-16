@@ -44,7 +44,7 @@ function ensurePluginsDir() {
 function loadPlugin(pluginDir: string): PluginInfo | null {
   const manifestPath = path.join(pluginDir, 'manifest.json');
   if (!fs.existsSync(manifestPath)) {
-    console.warn(`[Plugin] 跳过 ${path.basename(pluginDir)}: 缺少 manifest.json`);
+    console.warn(`[Plugin] skipped ${path.basename(pluginDir)}: missing manifest.json`);
     return null;
   }
 
@@ -53,7 +53,7 @@ function loadPlugin(pluginDir: string): PluginInfo | null {
 
     // 验证必要字段
     if (!manifest.type || !manifest.name) {
-      console.warn(`[Plugin] 跳过 ${path.basename(pluginDir)}: manifest 缺少 type 或 name`);
+      console.warn(`[Plugin] skipped ${path.basename(pluginDir)}: manifest missing type or name`);
       return null;
     }
 
@@ -61,7 +61,7 @@ function loadPlugin(pluginDir: string): PluginInfo | null {
     const entryFile = manifest.entry || 'widget.js';
     const entryPath = path.join(pluginDir, entryFile);
     if (!fs.existsSync(entryPath)) {
-      console.warn(`[Plugin] 跳过 ${manifest.type}: 缺少入口文件 ${entryFile}`);
+      console.warn(`[Plugin] skipped ${manifest.type}: missing entry file ${entryFile}`);
       return null;
     }
     const widgetCode = fs.readFileSync(entryPath, 'utf-8');
@@ -81,10 +81,10 @@ function loadPlugin(pluginDir: string): PluginInfo | null {
       cssCode = fs.readFileSync(cssPath, 'utf-8');
     }
 
-    console.log(`[Plugin] 已加载: ${manifest.type} (${manifest.name} v${manifest.version})`);
+    console.log(`[Plugin] loaded: ${manifest.type} (${manifest.name} v${manifest.version})`);
     return { manifest, dirPath: pluginDir, widgetCode, settingsCode, cssCode };
   } catch (e: any) {
-    console.error(`[Plugin] 加载失败 ${path.basename(pluginDir)}:`, e.message);
+    console.error(`[Plugin] failed to load ${path.basename(pluginDir)}:`, e.message);
     return null;
   }
 }
@@ -102,7 +102,7 @@ function loadAllPlugins(): PluginInfo[] {
     if (plugin) plugins.push(plugin);
   }
 
-  console.log(`[Plugin] 共加载 ${plugins.length} 个插件`);
+  console.log(`[Plugin] total loaded: ${plugins.length} plugin(s)`);
   return plugins;
 }
 
