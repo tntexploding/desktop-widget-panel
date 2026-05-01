@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/icon.png" alt="Desktop Widget Panel" width="128" />
+</p>
+
 # Desktop Widget Panel / 桌面小组件面板
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
