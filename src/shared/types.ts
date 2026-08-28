@@ -57,6 +57,14 @@ export interface ElectronAPI {
   getStoragePath: () => Promise<string>;
   // 个人助理：统一日程
   getAgendaSnapshot: (options?: { upcomingCount?: number }) => Promise<AgendaSnapshot>;
+  // 个人助理：本地行动收件箱
+  getAssistantActionSnapshot: (options?: AssistantActionSnapshotOptions) => Promise<AssistantActionSnapshot>;
+  createAssistantAction: (request: CreateAssistantActionRequest) => Promise<AssistantActionMutationResult>;
+  updateAssistantAction: (request: UpdateAssistantActionRequest) => Promise<AssistantActionMutationResult>;
+  onAssistantActionSnapshot: (callback: (data: AssistantActionSnapshot) => void) => () => void;
+  // 个人助理：今日简报与设备只读投影
+  getAssistantBriefSnapshot: (options?: AssistantBriefSnapshotOptions) => Promise<AssistantBriefSnapshot>;
+  exportAssistantBriefSnapshot: (options?: AssistantBriefSnapshotOptions) => Promise<AssistantBriefExportResult>;
   // QQ 本地运行时
   getQQRuntimeStatus: () => Promise<QQRuntimeStatus>;
   switchQQRuntime: (data: { target: 'personal' | 'bot'; force?: boolean }) => Promise<QQRuntimeSwitchResult>;
@@ -104,6 +112,189 @@ export interface AgendaSnapshot {
   next: AgendaItem | null;
   upcoming: AgendaItem[];
   warnings: string[];
+}
+
+export type AssistantActionStatus = 'open' | 'done' | 'dismissed';
+export type AssistantActionPriority = 'high' | 'medium' | 'low';
+export type AssistantActionSource = 'manual' | 'aggregation' | 'aggregation-simulation';
+
+export interface AssistantActionTarget {
+  type: 'url' | 'file';
+  value: string;
+}
+
+export interface AssistantAction {
+  id: string;
+  title: string;
+  notes?: string;
+  status: AssistantActionStatus;
+  priority: AssistantActionPriority;
+  source: AssistantActionSource;
+  sourceId?: string;
+  sourceLabel?: string;
+  dueAt?: string;
+  target?: AssistantActionTarget;
+  createdAt: string;
+  updatedAt: string;
+  completedAt?: string;
+}
+
+export interface CreateAssistantActionRequest {
+  title: string;
+  notes?: string;
+  priority?: AssistantActionPriority;
+  source?: AssistantActionSource;
+  sourceId?: string;
+  sourceLabel?: string;
+  dueAt?: string;
+  target?: AssistantActionTarget;
+}
+
+export interface UpdateAssistantActionRequest {
+  id: string;
+  title?: string;
+  notes?: string;
+  status?: AssistantActionStatus;
+  priority?: AssistantActionPriority;
+  dueAt?: string | null;
+  target?: AssistantActionTarget | null;
+}
+
+export interface AssistantActionSnapshotOptions {
+  includeCompleted?: boolean;
+  includeDismissed?: boolean;
+  limit?: number;
+}
+
+export interface AssistantActionSnapshot {
+  schemaVersion: 1;
+  generatedAt: string;
+  actions: AssistantAction[];
+  counts: {
+    open: number;
+    unscheduled: number;
+    scheduled: number;
+    overdue: number;
+    done: number;
+    dismissed: number;
+  };
+  persistenceWarning?: string;
+}
+
+export interface AssistantActionMutationResult {
+  action: AssistantAction;
+  snapshot: AssistantActionSnapshot;
+  created?: boolean;
+}
+
+export type AssistantBriefProfile = 'desktop' | 'compact';
+export type AssistantBriefUrgency = 'now' | 'overdue' | 'soon' | 'later' | 'clear';
+
+export interface AssistantBriefSnapshotOptions {
+  profile?: AssistantBriefProfile;
+  upcomingLimit?: number;
+  actionLimit?: number;
+  topicLimit?: number;
+  minimumTopicScore?: number;
+}
+
+export interface AssistantBriefAgendaItem {
+  id: string;
+  source: AgendaItem['source'];
+  title: string;
+  start: string;
+  end: string;
+  location?: string;
+  ongoing: boolean;
+}
+
+export interface AssistantBriefActionItem {
+  id: string;
+  title: string;
+  priority: AssistantActionPriority;
+  source: AssistantActionSource;
+  dueAt?: string;
+  overdue: boolean;
+  canOpen: boolean;
+}
+
+export interface AssistantBriefTopicItem {
+  id: string;
+  title: string;
+  interestScore: number;
+  interestLevel: AggregationInterestLevel;
+  messageCount: number;
+  participantCount: number;
+  sourceCount: number;
+  lastMessageAt: string;
+}
+
+export interface AssistantBriefFocus {
+  kind: 'agenda' | 'action' | 'none';
+  id?: string;
+  title: string;
+  label: string;
+  urgency: AssistantBriefUrgency;
+  at?: string;
+  endAt?: string;
+  location?: string;
+  priority?: AssistantActionPriority;
+}
+
+export interface AssistantBriefSnapshot {
+  schemaId: 'desktop-console.assistant-brief';
+  schemaVersion: 1;
+  profile: AssistantBriefProfile;
+  generatedAt: string;
+  focus: AssistantBriefFocus;
+  agenda: {
+    term?: {
+      label: string;
+      currentWeek: number | null;
+      phase: 'before' | 'active' | 'after';
+    };
+    next: AssistantBriefAgendaItem | null;
+    upcoming: AssistantBriefAgendaItem[];
+    warningCount: number;
+  };
+  actions: {
+    items: AssistantBriefActionItem[];
+    counts: Pick<AssistantActionSnapshot['counts'], 'open' | 'scheduled' | 'unscheduled' | 'overdue' | 'done'>;
+    warningCount: number;
+  };
+  topics: {
+    state: AggregationState;
+    items: AssistantBriefTopicItem[];
+    configuredGroupCount: number;
+    activeGroupCount: number;
+    retainedMessageCount: number;
+    lastSyncAt?: string;
+  };
+  freshness: {
+    agendaAt: string;
+    actionsAt: string;
+    topicsAt: string;
+  };
+  privacy: {
+    projection: 'display-safe-v1';
+    readOnly: true;
+    rawMessagesIncluded: false;
+    groupIdentifiersIncluded: false;
+    actionNotesIncluded: false;
+    launchTargetsIncluded: false;
+    credentialsIncluded: false;
+    topicTitlesMayContainExtractedText: true;
+    containsPersonalSchedule: true;
+    containsUserAuthoredTitles: true;
+  };
+}
+
+export interface AssistantBriefExportResult {
+  success: boolean;
+  cancelled?: boolean;
+  error?: string;
+  filePath?: string;
+  snapshot?: AssistantBriefSnapshot;
 }
 
 export type QQRuntimeMode = 'personal' | 'bot' | 'stopped' | 'mixed' | 'transitioning' | 'error' | 'unconfigured';

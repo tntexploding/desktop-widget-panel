@@ -1,0 +1,179 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://desktop-console.local/schemas/assistant-brief-v1.schema.json",
+  "title": "DesktopConsole Assistant Brief V1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaId",
+    "schemaVersion",
+    "profile",
+    "generatedAt",
+    "focus",
+    "agenda",
+    "actions",
+    "topics",
+    "freshness",
+    "privacy"
+  ],
+  "properties": {
+    "schemaId": { "const": "desktop-console.assistant-brief" },
+    "schemaVersion": { "const": 1 },
+    "profile": { "enum": ["desktop", "compact"] },
+    "generatedAt": { "type": "string", "format": "date-time", "maxLength": 40 },
+    "focus": { "$ref": "#/$defs/focus" },
+    "agenda": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["next", "upcoming", "warningCount"],
+      "properties": {
+        "term": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["label", "currentWeek", "phase"],
+          "properties": {
+            "label": { "type": "string", "maxLength": 120 },
+            "currentWeek": { "type": ["integer", "null"] },
+            "phase": { "enum": ["before", "active", "after"] }
+          }
+        },
+        "next": { "anyOf": [{ "$ref": "#/$defs/agendaItem" }, { "type": "null" }] },
+        "upcoming": { "type": "array", "maxItems": 6, "items": { "$ref": "#/$defs/agendaItem" } },
+        "warningCount": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "actions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["items", "counts", "warningCount"],
+      "properties": {
+        "items": { "type": "array", "maxItems": 10, "items": { "$ref": "#/$defs/actionItem" } },
+        "counts": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["open", "scheduled", "unscheduled", "overdue", "done"],
+          "properties": {
+            "open": { "type": "integer", "minimum": 0 },
+            "scheduled": { "type": "integer", "minimum": 0 },
+            "unscheduled": { "type": "integer", "minimum": 0 },
+            "overdue": { "type": "integer", "minimum": 0 },
+            "done": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "warningCount": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "topics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["state", "items", "configuredGroupCount", "activeGroupCount", "retainedMessageCount"],
+      "properties": {
+        "state": { "enum": ["unconfigured", "waiting_for_bot", "syncing", "ready", "error"] },
+        "items": { "type": "array", "maxItems": 8, "items": { "$ref": "#/$defs/topicItem" } },
+        "configuredGroupCount": { "type": "integer", "minimum": 0 },
+        "activeGroupCount": { "type": "integer", "minimum": 0 },
+        "retainedMessageCount": { "type": "integer", "minimum": 0 },
+        "lastSyncAt": { "type": "string", "format": "date-time", "maxLength": 40 }
+      }
+    },
+    "freshness": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["agendaAt", "actionsAt", "topicsAt"],
+      "properties": {
+        "agendaAt": { "type": "string", "format": "date-time", "maxLength": 40 },
+        "actionsAt": { "type": "string", "format": "date-time", "maxLength": 40 },
+        "topicsAt": { "type": "string", "format": "date-time", "maxLength": 40 }
+      }
+    },
+    "privacy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "projection",
+        "readOnly",
+        "rawMessagesIncluded",
+        "groupIdentifiersIncluded",
+        "actionNotesIncluded",
+        "launchTargetsIncluded",
+        "credentialsIncluded",
+        "topicTitlesMayContainExtractedText",
+        "containsPersonalSchedule",
+        "containsUserAuthoredTitles"
+      ],
+      "properties": {
+        "projection": { "const": "display-safe-v1" },
+        "readOnly": { "const": true },
+        "rawMessagesIncluded": { "const": false },
+        "groupIdentifiersIncluded": { "const": false },
+        "actionNotesIncluded": { "const": false },
+        "launchTargetsIncluded": { "const": false },
+        "credentialsIncluded": { "const": false },
+        "topicTitlesMayContainExtractedText": { "const": true },
+        "containsPersonalSchedule": { "const": true },
+        "containsUserAuthoredTitles": { "const": true }
+      }
+    }
+  },
+  "$defs": {
+    "focus": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "title", "label", "urgency"],
+      "properties": {
+        "kind": { "enum": ["agenda", "action", "none"] },
+        "id": { "type": "string", "pattern": "^(agenda-next|action-focus)$" },
+        "title": { "type": "string", "maxLength": 240 },
+        "label": { "type": "string", "maxLength": 40 },
+        "urgency": { "enum": ["now", "overdue", "soon", "later", "clear"] },
+        "at": { "type": "string", "format": "date-time", "maxLength": 40 },
+        "endAt": { "type": "string", "format": "date-time", "maxLength": 40 },
+        "location": { "type": "string", "maxLength": 160 },
+        "priority": { "enum": ["high", "medium", "low"] }
+      }
+    },
+    "agendaItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "source", "title", "start", "end", "ongoing"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^agenda-(?:next|upcoming-[1-6])$" },
+        "source": { "enum": ["course", "manual"] },
+        "title": { "type": "string", "maxLength": 240 },
+        "start": { "type": "string", "format": "date-time", "maxLength": 40 },
+        "end": { "type": "string", "format": "date-time", "maxLength": 40 },
+        "location": { "type": "string", "maxLength": 160 },
+        "ongoing": { "type": "boolean" }
+      }
+    },
+    "actionItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title", "priority", "source", "overdue", "canOpen"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^action-(?:[1-9]|10)$" },
+        "title": { "type": "string", "maxLength": 240 },
+        "priority": { "enum": ["high", "medium", "low"] },
+        "source": { "enum": ["manual", "aggregation", "aggregation-simulation"] },
+        "dueAt": { "type": "string", "format": "date-time", "maxLength": 40 },
+        "overdue": { "type": "boolean" },
+        "canOpen": { "type": "boolean" }
+      }
+    },
+    "topicItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title", "interestScore", "interestLevel", "messageCount", "participantCount", "sourceCount", "lastMessageAt"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^topic-[1-8]$" },
+        "title": { "type": "string", "maxLength": 240 },
+        "interestScore": { "type": "number", "minimum": 0, "maximum": 100 },
+        "interestLevel": { "enum": ["high", "medium", "low"] },
+        "messageCount": { "type": "integer", "minimum": 0 },
+        "participantCount": { "type": "integer", "minimum": 0 },
+        "sourceCount": { "type": "integer", "minimum": 0 },
+        "lastMessageAt": { "type": "string", "format": "date-time", "maxLength": 40 }
+      }
+    }
+  }
+}

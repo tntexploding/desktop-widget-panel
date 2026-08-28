@@ -5,7 +5,9 @@ interface Props {
   topic: AggregatedTopic;
   showSummary: boolean;
   pending: boolean;
+  actionPending: boolean;
   onFeedback: (topic: AggregatedTopic, feedback: 'interested' | 'ignored' | 'clear') => void;
+  onCreateAction: (topic: AggregatedTopic) => void;
 }
 
 function relativeTime(value: string): string {
@@ -25,7 +27,7 @@ function interestLabel(topic: AggregatedTopic): string {
   return '一般';
 }
 
-function AggregationTopicCard({ topic, showSummary, pending, onFeedback }: Props) {
+function AggregationTopicCard({ topic, showSummary, pending, actionPending, onFeedback, onCreateAction }: Props) {
   const interested = topic.feedback === 'interested';
   const ignored = topic.feedback === 'ignored';
 
@@ -55,7 +57,10 @@ function AggregationTopicCard({ topic, showSummary, pending, onFeedback }: Props
         <div className="aggregation-keywords" aria-label="主题关键词">
           {topic.keywords.slice(0, 4).map((keyword) => <span key={keyword}>{keyword}</span>)}
         </div>
-        <div className="aggregation-feedback" role="group" aria-label="兴趣反馈">
+        <div className="aggregation-feedback" role="group" aria-label="主题操作">
+          <button type="button" disabled={actionPending} onClick={() => onCreateAction(topic)}>
+            {actionPending ? '保存中' : '转行动'}
+          </button>
           <button
             type="button"
             aria-pressed={interested}

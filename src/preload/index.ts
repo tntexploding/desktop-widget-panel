@@ -1,4 +1,11 @@
 import { contextBridge, ipcRenderer } from 'electron';
+import type {
+  AssistantActionSnapshot,
+  AssistantActionSnapshotOptions,
+  AssistantBriefSnapshotOptions,
+  CreateAssistantActionRequest,
+  UpdateAssistantActionRequest,
+} from '../shared/types';
 
 function subscribe(channel: string, callback: (data: any) => void) {
   const listener = (_event: Electron.IpcRendererEvent, data: any) => callback(data);
@@ -66,6 +73,14 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getStoragePath: () => ipcRenderer.invoke('layout:getPath'),
   // 个人助理：统一日程
   getAgendaSnapshot: (options?: { upcomingCount?: number }) => ipcRenderer.invoke('agenda:getSnapshot', options),
+  // 个人助理：本地行动收件箱
+  getAssistantActionSnapshot: (options?: AssistantActionSnapshotOptions) => ipcRenderer.invoke('assistantAction:getSnapshot', options),
+  createAssistantAction: (request: CreateAssistantActionRequest) => ipcRenderer.invoke('assistantAction:create', request),
+  updateAssistantAction: (request: UpdateAssistantActionRequest) => ipcRenderer.invoke('assistantAction:update', request),
+  onAssistantActionSnapshot: (callback: (data: AssistantActionSnapshot) => void) => subscribe('assistant-action-snapshot', callback),
+  // 个人助理：今日简报与设备投影
+  getAssistantBriefSnapshot: (options?: AssistantBriefSnapshotOptions) => ipcRenderer.invoke('assistantBrief:getSnapshot', options),
+  exportAssistantBriefSnapshot: (options?: AssistantBriefSnapshotOptions) => ipcRenderer.invoke('assistantBrief:export', options),
   // QQ 本地运行时
   getQQRuntimeStatus: () => ipcRenderer.invoke('qqRuntime:getStatus'),
   switchQQRuntime: (data: { target: 'personal' | 'bot'; force?: boolean }) => ipcRenderer.invoke('qqRuntime:switchMode', data),

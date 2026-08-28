@@ -20,6 +20,8 @@ import InformationAggregationSettingsPanel from './InformationAggregationSetting
 import ConfigurationCenterWidget from './ConfigurationCenterWidget';
 import ConfigurationCenterSettingsPanel from './ConfigurationCenterSettingsPanel';
 import AggregationLabWidget from './AggregationLabWidget';
+import AssistantActionWidget from './AssistantActionWidget';
+import AssistantBriefWidget from './AssistantBriefWidget';
 import type { LoadedPlugin } from '../plugin-runtime';
 
 // Widget 注册表：type 字符串 → React 组件
@@ -35,6 +37,8 @@ export const widgetRegistry: Record<string, React.ComponentType<any>> = {
   informationAggregation: InformationAggregationWidget,
   configurationCenter: ConfigurationCenterWidget,
   aggregationLab: AggregationLabWidget,
+  assistantActions: AssistantActionWidget,
+  assistantBrief: AssistantBriefWidget,
 };
 
 // 设置面板注册表：type → 设置面板组件
@@ -97,6 +101,23 @@ export const widgetTypes: WidgetTypeInfo[] = [
     defaultRowSpan: 10,
     minColSpan: 8,
     minRowSpan: 7,
+  },
+  {
+    type: 'assistantActions',
+    label: '行动收件箱',
+    defaultColSpan: 9,
+    defaultRowSpan: 8,
+    minColSpan: 5,
+    minRowSpan: 5,
+  },
+  {
+    type: 'assistantBrief',
+    label: '今日简报',
+    defaultColSpan: 11,
+    defaultRowSpan: 8,
+    minColSpan: 5,
+    minRowSpan: 5,
+    defaultSettings: { profile: 'desktop', minimumTopicScore: 35, refreshIntervalMs: 60000 },
   },
 ];
 

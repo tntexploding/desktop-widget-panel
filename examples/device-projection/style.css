@@ -1,0 +1,292 @@
+:root {
+  color-scheme: dark;
+  font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  background: #06141c;
+  color: #cbe4ed;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: #06141c;
+}
+
+body {
+  min-width: 240px;
+  min-height: 180px;
+}
+
+.device-shell {
+  --line: rgba(60, 168, 207, 0.25);
+  --muted: #5f899a;
+  display: grid;
+  grid-template-rows: auto 72px minmax(0, 1fr) auto;
+  gap: 5px;
+  width: 100vw;
+  height: 100dvh;
+  padding: 7px;
+  overflow: hidden;
+  background-color: #06141c;
+  background-image:
+    linear-gradient(rgba(39, 124, 154, 0.055) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(39, 124, 154, 0.055) 1px, transparent 1px);
+  background-size: 16px 16px;
+}
+
+.status-bar,
+.brand,
+.source-state,
+.focus-kicker,
+.brief-card header,
+.screen-footer {
+  display: flex;
+  align-items: center;
+}
+
+.status-bar {
+  justify-content: space-between;
+  min-width: 0;
+  height: 14px;
+  color: #739bab;
+  font-size: 7px;
+  letter-spacing: 0.65px;
+}
+
+.brand,
+.source-state {
+  gap: 5px;
+}
+
+.brand i {
+  width: 6px;
+  height: 6px;
+  border: 1px solid #74cfaa;
+  background: #3e8d6b;
+}
+
+.brand strong {
+  color: #9cc9d8;
+  font-size: 7px;
+  font-weight: 600;
+}
+
+#source-label {
+  color: #6fb891;
+}
+
+.focus-panel {
+  display: grid;
+  align-content: center;
+  min-width: 0;
+  padding: 7px 9px;
+  border: 1px solid rgba(42, 150, 192, 0.28);
+  border-left: 3px solid #1ba5d2;
+  background: rgba(5, 44, 60, 0.88);
+}
+
+.focus-panel[data-urgency="overdue"] {
+  border-left-color: #d67b5e;
+  background: rgba(59, 31, 25, 0.9);
+}
+
+.focus-panel[data-urgency="now"] {
+  border-left-color: #65bf92;
+  background: rgba(16, 57, 43, 0.9);
+}
+
+.focus-panel[data-urgency="clear"] {
+  border-left-color: #537d8d;
+}
+
+.focus-kicker {
+  justify-content: space-between;
+  gap: 8px;
+  color: #78a8ba;
+  font-size: 7px;
+  letter-spacing: 0.45px;
+}
+
+.focus-kicker b {
+  color: #4b7586;
+  font-size: 6px;
+  font-weight: 500;
+  letter-spacing: 0.7px;
+}
+
+.focus-panel h1 {
+  display: -webkit-box;
+  margin: 4px 0 2px;
+  overflow: hidden;
+  color: #ddf0f5;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.18;
+  text-overflow: ellipsis;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.focus-panel p {
+  margin: 0;
+  overflow: hidden;
+  color: #7297a6;
+  font-size: 7px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.brief-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  min-height: 0;
+  gap: 5px;
+}
+
+.brief-card {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  align-content: start;
+  min-width: 0;
+  padding: 6px;
+  overflow: hidden;
+  border-top: 1px solid var(--line);
+  background: rgba(4, 31, 43, 0.84);
+}
+
+.brief-card header {
+  min-width: 0;
+  gap: 4px;
+  color: #6f9eaf;
+}
+
+.brief-card header > span {
+  color: #38758c;
+  font: 6px Consolas, monospace;
+}
+
+.brief-card h2 {
+  margin: 0;
+  font-size: 7px;
+  font-weight: 600;
+  letter-spacing: 0.25px;
+}
+
+.brief-card header small {
+  margin-left: auto;
+  overflow: hidden;
+  color: #4f7888;
+  font-size: 6px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.brief-card > strong {
+  display: -webkit-box;
+  align-self: center;
+  margin: 4px 0 2px;
+  overflow: hidden;
+  color: #b9d6df;
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.brief-card > p {
+  margin: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 6.5px;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.action-card {
+  border-top-color: rgba(98, 188, 143, 0.35);
+}
+
+.topic-card {
+  border-top-color: rgba(202, 159, 75, 0.34);
+}
+
+.screen-footer {
+  justify-content: space-between;
+  min-width: 0;
+  height: 10px;
+  color: #3f6c7d;
+  font: 6px Consolas, "Microsoft YaHei UI", monospace;
+  letter-spacing: 0.25px;
+}
+
+.screen-footer > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.device-shell.is-error .brand i {
+  border-color: #d78b72;
+  background: #984c3b;
+}
+
+.device-shell.is-error #source-label {
+  color: #d78b72;
+}
+
+@media (min-width: 400px) {
+  .device-shell {
+    grid-template-rows: auto 88px minmax(0, 1fr) auto;
+    gap: 7px;
+    padding: 10px;
+  }
+
+  .focus-panel {
+    padding: 10px 13px;
+  }
+
+  .focus-panel h1 {
+    font-size: 18px;
+  }
+
+  .brief-card {
+    padding: 8px;
+  }
+
+  .brief-card > strong {
+    font-size: 11px;
+  }
+}
+
+@media (max-height: 210px) {
+  .device-shell {
+    grid-template-rows: auto 58px minmax(0, 1fr) auto;
+  }
+
+  .focus-panel h1 {
+    margin: 2px 0;
+    font-size: 11px;
+    -webkit-line-clamp: 1;
+  }
+
+  .brief-card > strong {
+    -webkit-line-clamp: 2;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+  }
+}

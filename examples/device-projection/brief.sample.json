@@ -1,0 +1,108 @@
+{
+  "schemaId": "desktop-console.assistant-brief",
+  "schemaVersion": 1,
+  "profile": "compact",
+  "generatedAt": "2026-08-28T00:15:00.000Z",
+  "focus": {
+    "kind": "agenda",
+    "id": "agenda-next",
+    "title": "软件工程实践",
+    "label": "下一项日程",
+    "urgency": "soon",
+    "at": "2026-08-28T02:05:00.000Z",
+    "endAt": "2026-08-28T03:50:00.000Z",
+    "location": "教学楼 A-302"
+  },
+  "agenda": {
+    "term": {
+      "label": "2026 秋季学期",
+      "currentWeek": 1,
+      "phase": "active"
+    },
+    "next": {
+      "id": "agenda-next",
+      "source": "course",
+      "title": "软件工程实践",
+      "start": "2026-08-28T02:05:00.000Z",
+      "end": "2026-08-28T03:50:00.000Z",
+      "location": "教学楼 A-302",
+      "ongoing": false
+    },
+    "upcoming": [
+      {
+        "id": "agenda-upcoming-1",
+        "source": "manual",
+        "title": "整理本周实验记录",
+        "start": "2026-08-28T06:00:00.000Z",
+        "end": "2026-08-28T06:30:00.000Z",
+        "ongoing": false
+      }
+    ],
+    "warningCount": 0
+  },
+  "actions": {
+    "items": [
+      {
+        "id": "action-1",
+        "title": "完成设备端简报布局验证",
+        "priority": "high",
+        "source": "manual",
+        "dueAt": "2026-08-28T04:00:00.000Z",
+        "overdue": false,
+        "canOpen": false
+      },
+      {
+        "id": "action-2",
+        "title": "复习课程笔记",
+        "priority": "medium",
+        "source": "aggregation-simulation",
+        "overdue": false,
+        "canOpen": false
+      }
+    ],
+    "counts": {
+      "open": 2,
+      "scheduled": 1,
+      "unscheduled": 1,
+      "overdue": 0,
+      "done": 3
+    },
+    "warningCount": 0
+  },
+  "topics": {
+    "state": "ready",
+    "items": [
+      {
+        "id": "topic-1",
+        "title": "桌面设备与本地助手交互方案",
+        "interestScore": 86,
+        "interestLevel": "high",
+        "messageCount": 12,
+        "participantCount": 5,
+        "sourceCount": 2,
+        "lastMessageAt": "2026-08-28T00:10:00.000Z"
+      }
+    ],
+    "configuredGroupCount": 3,
+    "activeGroupCount": 2,
+    "retainedMessageCount": 48,
+    "lastSyncAt": "2026-08-28T00:12:00.000Z"
+  },
+  "freshness": {
+    "agendaAt": "2026-08-28T00:15:00.000Z",
+    "actionsAt": "2026-08-28T00:15:00.000Z",
+    "topicsAt": "2026-08-28T00:12:00.000Z"
+  },
+  "privacy": {
+    "projection": "display-safe-v1",
+    "readOnly": true,
+    "rawMessagesIncluded": false,
+    "groupIdentifiersIncluded": false,
+    "actionNotesIncluded": false,
+    "launchTargetsIncluded": false,
+    "credentialsIncluded": false,
+    "topicTitlesMayContainExtractedText": true,
+    "containsPersonalSchedule": true,
+    "containsUserAuthoredTitles": true
+  }
+}

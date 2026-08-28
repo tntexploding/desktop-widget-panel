@@ -9,7 +9,7 @@
 [![React](https://img.shields.io/badge/React-18-61DAFB.svg)](https://reactjs.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6.svg)](https://www.typescriptlang.org/)
 
-Windows 桌面磁贴控制台，基于 Electron + React + TypeScript 构建。面板以透明无边框窗口覆盖桌面，在 24 列网格中承载可拖拽、缩放和持久化的磁贴。项目已经包含系统监控、通用 API 展示、QQ 消息、日程、快捷启动、任务自动化和本地插件扩展能力。
+Windows 桌面磁贴控制台，基于 Electron + React + TypeScript 构建。面板以透明无边框窗口覆盖桌面，在 24 列网格中承载可拖拽、缩放和持久化的磁贴。项目已经包含系统监控、通用 API 展示、QQ 消息、日程、信息聚合、行动收件箱、今日简报、快捷启动、任务自动化和本地插件扩展能力。
 
 ## 功能特性
 
@@ -17,7 +17,7 @@ Windows 桌面磁贴控制台，基于 Electron + React + TypeScript 构建。�
 - 多显示器支持：每个启用的显示器对应一个独立面板窗口
 - 系统托盘管理：选择显示器、切换置顶状态、退出应用
 - 全局快捷键 `Ctrl+Shift+D` 切换所有面板的置顶状态
-- 11 种内置磁贴和本地插件扩展系统
+- 13 种内置磁贴和本地插件扩展系统
 - 磁贴右键设置：标题、类型专属配置、背景、边框、透明度和发光效果
 - 面板空白处右键设置：网格背景、图片背景和图片模式下的默认磁贴透明度
 - 布局、磁贴配置、面板设置和任务日志持久化到本地文件
@@ -37,6 +37,8 @@ Windows 桌面磁贴控制台，基于 Electron + React + TypeScript 构建。�
 | 群聊聚合 | 后台采集指定 QQ 群，按主题聚类、兴趣排序，并通过关注/忽略反馈学习偏好 |
 | 配置诊断 | 结构化编辑个人配置，检查课表、QQ 路径、聚合规则、隐私与存储；深度检查只访问 localhost，不操作进程 |
 | 聚合实验室 | 粘贴或导入模拟群聊，使用生产聚合引擎查看聚类边界、逐项评分和可逆兴趣学习，全程不连接 QQ |
+| 行动收件箱 | 手动捕获事项，或把聚合主题转成可追踪行动；支持优先级、计划时间、完成/恢复、打开目标和加入日程 |
+| 今日简报 | 合并下一项日程、待处理行动和高相关主题，提供桌面/设备视图及可手动导出的只读 V1 JSON 投影 |
 
 QQ 图片消息可以打开内置图片查看器，进行缩放、平移、复制、保存以及保存后打开所在文件夹。
 
@@ -73,7 +75,7 @@ npm start
 
 个人课表路径、节次和 QQ/AstrBot/NapCat 安装路径通过本地配置提供。可以复制 `config/personal.example.json` 为 `config/personal.local.json` 后填写，也可以在“配置诊断”磁贴中结构化编辑；本地文件已被 Git 忽略。QQ 磁贴中的 NapCat 地址留空时，会自动读取当前快速登录账号对应的 OneBot HTTP 配置和令牌。
 
-暂不接入真实 QQ 时，可先添加“聚合实验室”，使用内置样例或自己的脱敏聊天文本调试群优先级、关键词、主题时间窗和兴趣反馈。实验室固定使用本地生产聚合引擎，不发起 QQ 或网络请求。
+暂不接入真实 QQ 时，可先添加“聚合实验室”“行动收件箱”和“今日简报”，使用内置样例或自己的脱敏聊天文本调试群优先级、关键词、主题时间窗和兴趣反馈，再把感兴趣的主题转成行动并汇入只读简报。实验室与简报都只读取本地数据，不发起 QQ 或网络请求。
 
 QQ 磁贴和系统托盘都提供“个人 / Bot”切换。切换优先请求目标程序正常退出；若失败，只会在磁贴中明确确认后按已配置安装目录结束对应进程。Bot 启动失败时默认回退到个人 QQ。详见[个人助理配置与运行指南](docs/个人助理配置与运行指南.md)。
 
@@ -101,6 +103,8 @@ desktop-widget-panel/
 │   │   ├── qq-bridge.ts             # NapCat HTTP API 桥接
 │   │   ├── qq-runtime-manager.ts     # 个人 QQ / Bot 安全切换与健康检查
 │   │   ├── agenda-service.ts         # 课表解析、手动日程合并与下一项计算
+│   │   ├── assistant-action-service.ts # 本地行动校验、去重、排序与持久化
+│   │   ├── assistant-brief-service.ts # 日程、行动和主题的只读设备投影
 │   │   ├── aggregation-engine.ts      # 群消息标准化、主题聚类与兴趣评分
 │   │   ├── aggregation-simulator.ts   # 本地模拟数据解析、评分轨迹与反馈沙盒
 │   │   ├── config-diagnostics.ts      # 配置草稿、只读检查与安全边界
@@ -130,15 +134,20 @@ desktop-widget-panel/
 │           ├── InformationAggregationWidget.tsx
 │           ├── ConfigurationCenterWidget.tsx
 │           ├── AggregationLabWidget.tsx
+│           ├── AssistantActionWidget.tsx
+│           ├── AssistantBriefWidget.tsx
 │           ├── LauncherWidget.tsx
 │           └── TaskSchedulerWidget.tsx
 │
 ├── examples/
 │   ├── api-server.js                # API 磁贴本地示例服务
+│   ├── device-projection/           # 320×240 今日简报参考客户端
 │   └── plugins/
 │       ├── hello-world/             # 最简插件和设置面板示例
 │       └── countdown/               # 倒计时插件示例
 ├── docs/
+│   ├── schemas/assistant-brief-v1.schema.json
+│   ├── 今日简报与设备投影V1.md
 │   ├── API磁贴使用指南.md
 │   └── 插件开发指南.md
 └── scripts/
@@ -156,6 +165,8 @@ panel-data/
 ├── panel-settings.json      # 全局面板背景设置
 ├── qq-checkpoints.json      # QQ 消息增量读取位置
 ├── information-aggregation/ # 群消息、游标与本地兴趣反馈
+│   └── state.json
+├── assistant-actions/       # 手动事项与聚合主题生成的本地行动
 │   └── state.json
 ├── widgets/                 # 每个磁贴独立保存的配置
 │   ├── clock-1.json
@@ -179,7 +190,7 @@ panel-data/
 ┌──────────────────────────────────────────────────────┐
 │                    Electron Main                     │
 │  窗口 / 托盘 / IPC                                   │
-│  storage · system-monitor · agenda-service           │
+│  storage · agenda · assistant-action · assistant-brief│
 │  qq-runtime-manager · qq-bridge · aggregation        │
 │  task-scheduler · plugin-loader                      │
 └───────────────────────┬──────────────────────────────┘
@@ -188,7 +199,7 @@ panel-data/
 │                    React Renderer                    │
 │  App.tsx: 网格布局 · 磁贴管理 · 跨磁贴事件           │
 │  WidgetContainer: 外壳 · 通用样式 · 右键设置         │
-│  widgets: 十一种内置磁贴                             │
+│  widgets: 十三种内置磁贴                             │
 │  plugin-runtime: 受信任本地插件动态注册              │
 └──────────────────────────────────────────────────────┘
 ```
@@ -203,14 +214,19 @@ panel-data/
 6. 群聊聚合服务轮询指定群 → 本地去重和主题聚类 → 兴趣排序与反馈学习
 7. 聚合实验室导入脱敏文本 → 同一生产引擎计算 → 返回主题、评分轨迹与沙盒反馈
 8. 配置诊断读取文件与缓存状态 → 可选 localhost 深度探测 → 返回脱敏检查结果
-9. 任务计划磁贴启动调度器 → `task-scheduler.ts` 每秒检查 → 执行、日志和通知
-10. 任务启用联动 → IPC 广播 → `App.tsx` 将数据注入第一个日程或快捷启动磁贴
-11. 插件启动加载 → 主进程读取文件 → IPC 传输代码 → 渲染进程动态注册磁贴
+9. 手动输入或聚合主题 → 行动服务校验与来源去重 → 本地排序、计划、完成和恢复
+10. 行动加入日程 → IPC 广播 → `App.tsx` 将固定 ID 事件注入第一个日程磁贴
+11. 今日简报读取日程、行动和主题缓存 → 生成 `display-safe-v1` 快照 → 桌面展示或手动导出
+12. 设备参考客户端读取同源 V1 JSON → 在 320×240 屏幕上呈现只读重点
+13. 任务计划磁贴启动调度器 → `task-scheduler.ts` 每秒检查 → 执行、日志和通知
+14. 任务启用联动 → IPC 广播 → `App.tsx` 将数据注入第一个日程或快捷启动磁贴
+15. 插件启动加载 → 主进程读取文件 → IPC 传输代码 → 渲染进程动态注册磁贴
 
 ### 跨磁贴联动
 
-任务计划可以同步到已有磁贴：
+行动收件箱和任务计划可以同步到已有磁贴：
 
+- 行动加入日程：使用计划时间创建 30 分钟事件，并默认提前 15 分钟提醒
 - 同步到日程：向第一个日程磁贴写入对应事件
 - 同步到快捷启动：向第一个快捷启动磁贴写入非命令类型任务
 
@@ -234,6 +250,8 @@ panel-data/
 - [个人助理配置与运行指南](docs/个人助理配置与运行指南.md)
 - [QQ群信息聚合 V1 与接入方案](docs/QQ群信息聚合V1.md)
 - [配置诊断与聚合实验室](docs/配置诊断与聚合实验室.md)
+- [行动收件箱 V1](docs/行动收件箱V1.md)
+- [今日简报与设备投影 V1](docs/今日简报与设备投影V1.md)
 
 ## 当前边界
 
@@ -241,7 +259,7 @@ panel-data/
 - 当前没有 Electron 安装包生成配置。
 - QQ 能力依赖本机 NapCat/AstrBot，当前切换管理器只支持 Windows。
 - 旧版 `.xls` 课表读取依赖 Windows ACE OLEDB 16；格式无法定位的“其它课程”需手动补入日程。
-- 云服务器联动、模型生成式摘要和嵌入式设备投影仍属于下一阶段；V1 群聊聚合完全在本机运行。
+- 今日简报的只读协议、手动导出和 320×240 设备参考客户端已经完成；云端认证、自动同步、设备注册和模型生成式摘要仍属于下一阶段。
 - 插件是受信任的本地脚本，不应安装来源不明的插件。
 - 主进程任务调度器预留了 `cron` 类型，但当前界面只提供单次、每天、每周和间隔触发。
 

@@ -7,6 +7,8 @@ import { startQQBridge, stopQQBridge, sendMessage, pollMessages, fetchGroupMessa
 import { startScheduler, stopScheduler, updateSchedulerTasks, runTaskNow, getTaskLogs, killTask } from './task-scheduler';
 import { registerPluginHandlers } from './plugin-loader';
 import { AgendaService } from './agenda-service';
+import { AssistantActionService } from './assistant-action-service';
+import { AssistantBriefService } from './assistant-brief-service';
 import { loadPersonalConfig, savePersonalConfigFile } from './personal-config';
 import type { LoadedPersonalConfig } from './personal-config';
 import { QQRuntimeManager } from './qq-runtime-manager';
@@ -21,6 +23,10 @@ import {
   runAggregationSimulation,
 } from './aggregation-simulator';
 import type {
+  AssistantActionSnapshot,
+  AssistantActionSnapshotOptions,
+  AssistantBriefExportResult,
+  AssistantBriefSnapshotOptions,
   AggregationFeedbackRequest,
   AggregationSimulationExport,
   AggregationSimulationRequest,
@@ -51,6 +57,8 @@ let tray: Tray | null = null;
 let isOnTop = false;
 const recentNotifications: Map<string, number> = new Map();
 let agendaService: AgendaService | null = null;
+let assistantActionService: AssistantActionService | null = null;
+let assistantBriefService: AssistantBriefService | null = null;
 let qqRuntimeManager: QQRuntimeManager | null = null;
 let informationAggregationService: InformationAggregationService | null = null;
 let loadedPersonalConfig: LoadedPersonalConfig | null = null;
@@ -121,6 +129,12 @@ function broadcastQQRuntimeStatus(status: QQRuntimeStatus) {
 function broadcastAggregationSnapshot(snapshot: AggregationSnapshot) {
   for (const win of BrowserWindow.getAllWindows()) {
     if (!win.isDestroyed()) win.webContents.send('aggregation-snapshot', snapshot);
+  }
+}
+
+function broadcastAssistantActionSnapshot(snapshot: AssistantActionSnapshot) {
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (!win.isDestroyed()) win.webContents.send('assistant-action-snapshot', snapshot);
   }
 }
 
@@ -391,6 +405,10 @@ app.whenReady().then(async () => {
     app.getPath('userData'),
     loadedPersonalConfig.warnings,
   );
+  assistantActionService = new AssistantActionService(app.getPath('userData'));
+  assistantActionService.on('snapshot', (snapshot: AssistantActionSnapshot) => {
+    broadcastAssistantActionSnapshot(snapshot);
+  });
   qqRuntimeManager = new QQRuntimeManager(
     loadedPersonalConfig.config.qqRuntime,
     loadedPersonalConfig.warnings,
@@ -401,6 +419,11 @@ app.whenReady().then(async () => {
     fetchAggregationGroupMessages,
     loadedPersonalConfig.warnings,
   );
+  assistantBriefService = new AssistantBriefService({
+    getAgendaSnapshot: (now, upcomingCount) => agendaService!.getSnapshot(now, upcomingCount),
+    getActionSnapshot: (options, now) => assistantActionService!.getSnapshot(options, now),
+    getAggregationSnapshot: (options) => informationAggregationService!.getSnapshot(options),
+  });
   informationAggregationService.on('snapshot', (snapshot: AggregationSnapshot) => {
     broadcastAggregationSnapshot(snapshot);
     buildTrayMenu();
@@ -424,6 +447,49 @@ app.whenReady().then(async () => {
     const requestedCount = isRecord(options) ? Number(options.upcomingCount) : 5;
     const upcomingCount = Number.isFinite(requestedCount) ? Math.max(1, Math.min(20, requestedCount)) : 5;
     return agendaService.getSnapshot(new Date(), upcomingCount);
+  });
+
+  ipcMain.handle('assistantAction:getSnapshot', (_event, options?: AssistantActionSnapshotOptions) => {
+    if (!assistantActionService) throw new Error('行动收件箱未初始化');
+    const requestedLimit = isRecord(options) ? Number(options.limit) : undefined;
+    return assistantActionService.getSnapshot({
+      includeCompleted: isRecord(options) && options.includeCompleted === true,
+      includeDismissed: isRecord(options) && options.includeDismissed === true,
+      limit: Number.isFinite(requestedLimit) ? requestedLimit : undefined,
+    });
+  });
+
+  ipcMain.handle('assistantAction:create', (_event, request: unknown) => {
+    if (!assistantActionService) throw new Error('行动收件箱未初始化');
+    return assistantActionService.createAction(request);
+  });
+
+  ipcMain.handle('assistantAction:update', (_event, request: unknown) => {
+    if (!assistantActionService) throw new Error('行动收件箱未初始化');
+    return assistantActionService.updateAction(request);
+  });
+
+  ipcMain.handle('assistantBrief:getSnapshot', (_event, options?: AssistantBriefSnapshotOptions) => {
+    if (!assistantBriefService) throw new Error('今日简报服务未初始化');
+    return assistantBriefService.getSnapshot(options);
+  });
+
+  ipcMain.handle('assistantBrief:export', async (_event, options?: AssistantBriefSnapshotOptions): Promise<AssistantBriefExportResult> => {
+    if (!assistantBriefService) return { success: false, error: '今日简报服务未初始化' };
+    try {
+      const snapshot = await assistantBriefService.getSnapshot(options);
+      const timestamp = snapshot.generatedAt.replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z').replace('T', '-');
+      const result = await dialog.showSaveDialog({
+        title: '导出今日简报设备投影',
+        defaultPath: path.join(app.getPath('documents'), `desktop-console-brief-${timestamp}.json`),
+        filters: [{ name: 'JSON 快照', extensions: ['json'] }],
+      });
+      if (result.canceled || !result.filePath) return { success: false, cancelled: true };
+      fs.writeFileSync(result.filePath, JSON.stringify(snapshot, null, 2), 'utf8');
+      return { success: true, filePath: result.filePath };
+    } catch (error: any) {
+      return { success: false, error: error?.message || '导出今日简报失败' };
+    }
   });
 
   ipcMain.handle('qqRuntime:getStatus', async () => {

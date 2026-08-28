@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#06141c" />
+    <title>DesktopConsole 设备投影</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main class="device-shell" aria-labelledby="screen-title" aria-busy="true">
+      <header class="status-bar">
+        <div class="brand"><i aria-hidden="true"></i><strong id="screen-title">DESKTOP CONSOLE</strong></div>
+        <div class="source-state"><span id="source-label">LOADING</span><time id="current-time"></time></div>
+      </header>
+
+      <section class="focus-panel" id="focus-panel" aria-label="当前重点">
+        <div class="focus-kicker"><span id="focus-label">正在载入</span><b id="focus-kind">BRIEF / V1</b></div>
+        <h1 id="focus-title">读取今日简报…</h1>
+        <p id="focus-meta">只读设备投影</p>
+      </section>
+
+      <section class="brief-grid" aria-label="简报详情">
+        <article class="brief-card agenda-card">
+          <header><span>01</span><h2>日程</h2><small id="agenda-count">—</small></header>
+          <strong id="agenda-title">等待数据</strong>
+          <p id="agenda-meta">—</p>
+        </article>
+
+        <article class="brief-card action-card">
+          <header><span>02</span><h2>行动</h2><small id="action-count">—</small></header>
+          <strong id="action-title">等待数据</strong>
+          <p id="action-meta">—</p>
+        </article>
+
+        <article class="brief-card topic-card">
+          <header><span>03</span><h2>主题</h2><small id="topic-score">—</small></header>
+          <strong id="topic-title">等待数据</strong>
+          <p id="topic-meta">—</p>
+        </article>
+      </section>
+
+      <footer class="screen-footer">
+        <span id="privacy-label">READ ONLY / EXTRACTIVE TITLES</span>
+        <time id="freshness-label">等待同步</time>
+      </footer>
+    </main>
+    <script src="./app.js" defer></script>
+  </body>
+</html>

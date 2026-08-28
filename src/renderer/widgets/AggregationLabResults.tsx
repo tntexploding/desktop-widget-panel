@@ -8,12 +8,14 @@ function signed(value: number): string {
   return `${value > 0 ? '+' : ''}${value}`;
 }
 
-function AggregationLabResults({ result, selectedId, busy, onSelect, onFeedback, onResetLearning, onExport }: {
+function AggregationLabResults({ result, selectedId, busy, actionBusy, onSelect, onFeedback, onCreateAction, onResetLearning, onExport }: {
   result: AggregationSimulationResult | null;
   selectedId: string;
   busy: boolean;
+  actionBusy: boolean;
   onSelect: (topicId: string) => void;
   onFeedback: (topic: AggregationSimulationTopic, feedback: 'interested' | 'ignored' | 'clear') => void;
+  onCreateAction: (topic: AggregationSimulationTopic) => void;
   onResetLearning: () => void;
   onExport: () => void;
 }) {
@@ -67,7 +69,12 @@ function AggregationLabResults({ result, selectedId, busy, onSelect, onFeedback,
                 </div>
                 <b>{selected.interestScore}<small>/100</small></b>
               </header>
-              <div className="aggregation-lab-feedback" role="group" aria-label="模拟兴趣反馈">
+              <div className="aggregation-lab-feedback" role="group" aria-label="模拟主题操作">
+                <button
+                  type="button"
+                  disabled={busy || actionBusy}
+                  onClick={() => onCreateAction(selected)}
+                >{actionBusy ? '保存中' : '转为行动'}</button>
                 <button
                   type="button"
                   aria-pressed={selected.feedback === 'interested'}

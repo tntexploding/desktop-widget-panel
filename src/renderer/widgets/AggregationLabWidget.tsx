@@ -7,6 +7,7 @@ import type {
 } from '../../shared/types';
 import AggregationLabInputPanel from './AggregationLabInputPanel';
 import AggregationLabResults from './AggregationLabResults';
+import { actionRequestFromTopic } from './assistant-action-utils';
 import './AggregationLabWidget.css';
 
 function requestFromDefaults(defaults: AggregationSimulationDefaults): AggregationSimulationRequest {
@@ -26,6 +27,7 @@ function AggregationLabWidget() {
   const [result, setResult] = useState<AggregationSimulationResult | null>(null);
   const [selectedId, setSelectedId] = useState('');
   const [busy, setBusy] = useState(true);
+  const [actionBusy, setActionBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
@@ -109,6 +111,23 @@ function AggregationLabWidget() {
     else if (!exported.cancelled) setError(exported.error || '导出失败');
   };
 
+  const createAction = async (topic: AggregationSimulationTopic) => {
+    if (!window.electronAPI?.createAssistantAction) return;
+    setActionBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const saved = await window.electronAPI.createAssistantAction(
+        actionRequestFromTopic(topic, 'aggregation-simulation', result?.sourceName || '聚合实验室'),
+      );
+      setNotice(saved.created === false ? '该模拟主题已经在行动收件箱中。' : '模拟主题已转为本地行动。');
+    } catch (actionError: any) {
+      setError(actionError?.message || '主题转为行动失败');
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
   if (!request) {
     return (
       <div className="aggregation-lab aggregation-lab-loading" aria-busy="true">
@@ -144,8 +163,10 @@ function AggregationLabWidget() {
           result={result}
           selectedId={selectedId}
           busy={busy}
+          actionBusy={actionBusy}
           onSelect={setSelectedId}
           onFeedback={(topic, action) => void feedback(topic, action)}
+          onCreateAction={(topic) => void createAction(topic)}
           onResetLearning={() => void resetLearning()}
           onExport={() => void exportResult()}
         />

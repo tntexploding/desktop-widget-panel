@@ -6,6 +6,7 @@ import type {
   WidgetSettings,
 } from '../../shared/types';
 import AggregationTopicCard from './AggregationTopicCard';
+import { actionRequestFromTopic } from './assistant-action-utils';
 import './InformationAggregationWidget.css';
 
 interface AggregationWidgetSettings extends WidgetSettings {
@@ -45,7 +46,9 @@ function InformationAggregationWidget({ settings }: { settings?: AggregationWidg
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [pendingTopic, setPendingTopic] = useState('');
+  const [pendingAction, setPendingAction] = useState('');
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
 
   const loadSnapshot = useCallback(async (force = false) => {
     if (!window.electronAPI?.getAggregationSnapshot) {
@@ -100,6 +103,21 @@ function InformationAggregationWidget({ settings }: { settings?: AggregationWidg
     }
   };
 
+  const createAction = async (topic: AggregatedTopic) => {
+    if (!window.electronAPI?.createAssistantAction) return;
+    setPendingAction(topic.id);
+    setError('');
+    setNotice('');
+    try {
+      const result = await window.electronAPI.createAssistantAction(actionRequestFromTopic(topic, 'aggregation'));
+      setNotice(result.created === false ? '该主题已经在行动收件箱中。' : '主题已转为本地行动。');
+    } catch (actionError: any) {
+      setError(actionError?.message || '主题转为行动失败');
+    } finally {
+      setPendingAction('');
+    }
+  };
+
   const requestBot = async () => {
     if (!window.electronAPI?.switchQQRuntime) return;
     setError('');
@@ -148,9 +166,9 @@ function InformationAggregationWidget({ settings }: { settings?: AggregationWidg
         )}
       </div>
 
-      {(error || snapshot?.message) && (
+      {(error || notice || snapshot?.message) && (
         <div className={`aggregation-notice${error ? ' is-error' : ''}`} role={error ? 'alert' : 'status'}>
-          {error || snapshot?.message}
+          {error || notice || snapshot?.message}
         </div>
       )}
 
@@ -162,7 +180,9 @@ function InformationAggregationWidget({ settings }: { settings?: AggregationWidg
               topic={topic}
               showSummary={showSummary}
               pending={pendingTopic === topic.id}
+              actionPending={pendingAction === topic.id}
               onFeedback={(current, feedback) => void setFeedback(current, feedback)}
+              onCreateAction={(current) => void createAction(current)}
             />
           ))}
         </div>
