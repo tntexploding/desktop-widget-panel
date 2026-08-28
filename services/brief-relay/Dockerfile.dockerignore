@@ -1,0 +1,7 @@
+**
+!services/
+!services/brief-relay/
+!services/brief-relay/*.js
+!docs/
+!docs/schemas/
+!docs/schemas/assistant-brief-v1.schema.json

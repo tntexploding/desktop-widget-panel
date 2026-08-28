@@ -10,6 +10,7 @@
     "build": "npm run build:main && npm run build:renderer",
     "build:main": "tsc -p tsconfig.main.json",
     "build:renderer": "vite build",
+    "relay:start": "node services/brief-relay/server.js",
     "start": "electron .",
     "test": "npm run build:main && node --test tests/*.test.cjs"
   },

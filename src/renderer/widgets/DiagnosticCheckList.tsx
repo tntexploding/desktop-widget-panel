@@ -6,6 +6,7 @@ const CATEGORIES: Array<{ id: DiagnosticCategory; label: string }> = [
   { id: 'agenda', label: '日程' },
   { id: 'qq', label: 'QQ 运行态' },
   { id: 'aggregation', label: '信息聚合' },
+  { id: 'relay', label: '设备中继' },
   { id: 'privacy', label: '隐私与存储' },
 ];
 

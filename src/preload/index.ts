@@ -3,6 +3,7 @@ import type {
   AssistantActionSnapshot,
   AssistantActionSnapshotOptions,
   AssistantBriefSnapshotOptions,
+  AssistantBriefRelayStatus,
   CreateAssistantActionRequest,
   UpdateAssistantActionRequest,
 } from '../shared/types';
@@ -81,6 +82,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // 个人助理：今日简报与设备投影
   getAssistantBriefSnapshot: (options?: AssistantBriefSnapshotOptions) => ipcRenderer.invoke('assistantBrief:getSnapshot', options),
   exportAssistantBriefSnapshot: (options?: AssistantBriefSnapshotOptions) => ipcRenderer.invoke('assistantBrief:export', options),
+  getAssistantBriefRelayStatus: () => ipcRenderer.invoke('assistantBrief:getRelayStatus'),
+  publishAssistantBriefSnapshot: (options?: AssistantBriefSnapshotOptions) => ipcRenderer.invoke('assistantBrief:publish', options),
+  onAssistantBriefRelayStatus: (callback: (data: AssistantBriefRelayStatus) => void) => subscribe('assistant-brief-relay-status', callback),
   // QQ 本地运行时
   getQQRuntimeStatus: () => ipcRenderer.invoke('qqRuntime:getStatus'),
   switchQQRuntime: (data: { target: 'personal' | 'bot'; force?: boolean }) => ipcRenderer.invoke('qqRuntime:switchMode', data),

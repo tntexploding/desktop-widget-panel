@@ -15,12 +15,115 @@
 .assistant-brief-toolbar,
 .assistant-brief-contract,
 .assistant-brief-controls,
+.assistant-brief-relay,
 .assistant-brief-focus-label,
 .assistant-brief-focus-meta,
 .assistant-brief-section header,
 .assistant-brief-footer {
   display: flex;
   align-items: center;
+}
+
+.assistant-brief-relay {
+  min-width: 0;
+  flex: 0 0 auto;
+  gap: 6px;
+  padding: 5px 6px;
+  border-left: 2px solid #547b8d;
+  background: rgba(0, 39, 61, 0.26);
+}
+
+.assistant-brief-relay.relay-ready,
+.assistant-brief-relay.relay-published {
+  border-left-color: #58a985;
+}
+
+.assistant-brief-relay.relay-publishing {
+  border-left-color: #5aaed0;
+}
+
+.assistant-brief-relay.relay-queued {
+  border-left-color: #c48757;
+}
+
+.assistant-brief-relay-indicator {
+  width: 6px;
+  height: 6px;
+  flex: 0 0 auto;
+  border: 1px solid #658697;
+  background: #405b69;
+}
+
+.relay-ready .assistant-brief-relay-indicator,
+.relay-published .assistant-brief-relay-indicator {
+  border-color: #76c4a1;
+  background: #4b9e77;
+}
+
+.relay-publishing .assistant-brief-relay-indicator {
+  border-color: #7bc6e1;
+  background: #4b91ad;
+}
+
+.relay-queued .assistant-brief-relay-indicator {
+  border-color: #daa46f;
+  background: #a66c3d;
+}
+
+.assistant-brief-relay-copy {
+  display: grid;
+  min-width: 88px;
+  gap: 1px;
+}
+
+.assistant-brief-relay-copy strong {
+  color: #79a8bb;
+  font-size: 8px;
+  letter-spacing: 0.7px;
+}
+
+.assistant-brief-relay-copy span,
+.assistant-brief-relay small,
+.assistant-brief-relay em {
+  overflow: hidden;
+  color: #567f91;
+  font-size: 8px;
+  font-style: normal;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.assistant-brief-relay small {
+  min-width: 0;
+  flex: 1;
+  text-align: right;
+}
+
+.assistant-brief-relay em {
+  max-width: 34%;
+  color: #c58e6d;
+}
+
+.assistant-brief-relay button {
+  flex: 0 0 auto;
+  padding: 4px 7px;
+  border: 1px solid rgba(82, 185, 218, 0.35);
+  border-radius: 0;
+  background: rgba(0, 93, 126, 0.24);
+  color: #9dd5e4;
+  font: inherit;
+  font-size: 8px;
+  cursor: pointer;
+}
+
+.assistant-brief-relay button:disabled {
+  cursor: default;
+  opacity: 0.4;
+}
+
+.assistant-brief-relay button:focus-visible {
+  outline: 2px solid #8ed5f4;
+  outline-offset: 2px;
 }
 
 .assistant-brief-toolbar {
@@ -378,6 +481,10 @@
     align-items: start;
   }
 
+  .assistant-brief-relay {
+    flex-wrap: wrap;
+  }
+
   .assistant-brief-contract small,
   .assistant-brief-footer span,
   .assistant-brief-section header span {
@@ -394,12 +501,28 @@
     font-size: 8px;
   }
 
+  .assistant-brief-relay small {
+    display: none;
+  }
+
+  .assistant-brief-relay em {
+    order: 2;
+    max-width: none;
+    flex: 0 0 100%;
+    white-space: normal;
+  }
+
   .assistant-brief-focus h2 {
     font-size: 12px;
   }
 }
 
 @container (max-width: 280px) {
+  .assistant-brief-relay-copy {
+    min-width: 0;
+    flex: 1;
+  }
+
   .assistant-brief-sections {
     grid-template-columns: 1fr;
   }

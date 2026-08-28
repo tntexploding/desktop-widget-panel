@@ -5,17 +5,18 @@ interface BaseFieldProps {
   hint?: string;
 }
 
-export function ConfigTextField({ label, hint, value, onChange, placeholder, type = 'text' }: BaseFieldProps & {
+export function ConfigTextField({ label, hint, value, onChange, placeholder, type = 'text', autoComplete }: BaseFieldProps & {
   value: string;
   onChange: (value: string) => void;
   placeholder?: string;
-  type?: 'text' | 'date';
+  type?: 'text' | 'date' | 'password';
+  autoComplete?: string;
 }) {
   const id = useId();
   return (
     <label className="configuration-field" htmlFor={id}>
       <span>{label}</span>
-      <input id={id} type={type} value={value} placeholder={placeholder} onChange={(event) => onChange(event.target.value)} />
+      <input id={id} type={type} value={value} placeholder={placeholder} autoComplete={autoComplete} onChange={(event) => onChange(event.target.value)} />
       {hint && <small>{hint}</small>}
     </label>
   );

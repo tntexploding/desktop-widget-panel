@@ -9,7 +9,8 @@ import { registerPluginHandlers } from './plugin-loader';
 import { AgendaService } from './agenda-service';
 import { AssistantActionService } from './assistant-action-service';
 import { AssistantBriefService } from './assistant-brief-service';
-import { loadPersonalConfig, savePersonalConfigFile } from './personal-config';
+import { AssistantBriefRelay } from './assistant-brief-relay';
+import { loadPersonalConfig, resolveBriefRelayConfig, savePersonalConfigFile } from './personal-config';
 import type { LoadedPersonalConfig } from './personal-config';
 import { QQRuntimeManager } from './qq-runtime-manager';
 import { normalizeLoopbackHttpUrl } from './local-endpoint';
@@ -26,6 +27,8 @@ import type {
   AssistantActionSnapshot,
   AssistantActionSnapshotOptions,
   AssistantBriefExportResult,
+  AssistantBriefPublishResult,
+  AssistantBriefRelayStatus,
   AssistantBriefSnapshotOptions,
   AggregationFeedbackRequest,
   AggregationSimulationExport,
@@ -59,6 +62,7 @@ const recentNotifications: Map<string, number> = new Map();
 let agendaService: AgendaService | null = null;
 let assistantActionService: AssistantActionService | null = null;
 let assistantBriefService: AssistantBriefService | null = null;
+let assistantBriefRelay: AssistantBriefRelay | null = null;
 let qqRuntimeManager: QQRuntimeManager | null = null;
 let informationAggregationService: InformationAggregationService | null = null;
 let loadedPersonalConfig: LoadedPersonalConfig | null = null;
@@ -135,6 +139,12 @@ function broadcastAggregationSnapshot(snapshot: AggregationSnapshot) {
 function broadcastAssistantActionSnapshot(snapshot: AssistantActionSnapshot) {
   for (const win of BrowserWindow.getAllWindows()) {
     if (!win.isDestroyed()) win.webContents.send('assistant-action-snapshot', snapshot);
+  }
+}
+
+function broadcastAssistantBriefRelayStatus(status: AssistantBriefRelayStatus) {
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (!win.isDestroyed()) win.webContents.send('assistant-brief-relay-status', status);
   }
 }
 
@@ -424,6 +434,13 @@ app.whenReady().then(async () => {
     getActionSnapshot: (options, now) => assistantActionService!.getSnapshot(options, now),
     getAggregationSnapshot: (options) => informationAggregationService!.getSnapshot(options),
   });
+  assistantBriefRelay = new AssistantBriefRelay(
+    resolveBriefRelayConfig(loadedPersonalConfig.config),
+    app.getPath('userData'),
+  );
+  assistantBriefRelay.on('status', (status: AssistantBriefRelayStatus) => {
+    broadcastAssistantBriefRelayStatus(status);
+  });
   informationAggregationService.on('snapshot', (snapshot: AggregationSnapshot) => {
     broadcastAggregationSnapshot(snapshot);
     buildTrayMenu();
@@ -492,6 +509,30 @@ app.whenReady().then(async () => {
     }
   });
 
+  ipcMain.handle('assistantBrief:getRelayStatus', (): AssistantBriefRelayStatus => {
+    if (!assistantBriefRelay) {
+      return { enabled: false, configured: false, state: 'disabled', pending: false };
+    }
+    return assistantBriefRelay.getStatus();
+  });
+
+  ipcMain.handle('assistantBrief:publish', async (_event, options?: AssistantBriefSnapshotOptions): Promise<AssistantBriefPublishResult> => {
+    if (!assistantBriefService || !assistantBriefRelay) {
+      const status = assistantBriefRelay?.getStatus() || { enabled: false, configured: false, state: 'disabled' as const, pending: false };
+      return { success: false, error: '设备简报发布服务未初始化', status };
+    }
+    try {
+      const snapshot = await assistantBriefService.getSnapshot(options);
+      return assistantBriefRelay.publish(snapshot);
+    } catch (error: any) {
+      return {
+        success: false,
+        error: error?.message || '生成设备简报失败',
+        status: assistantBriefRelay.getStatus(),
+      };
+    }
+  });
+
   ipcMain.handle('qqRuntime:getStatus', async () => {
     if (!qqRuntimeManager) throw new Error('QQ 运行时未初始化');
     return qqRuntimeManager.refreshStatus();
@@ -533,7 +574,7 @@ app.whenReady().then(async () => {
 
   ipcMain.handle('configuration:save', async (_event, draft: PersonalConfigDraft): Promise<SavePersonalConfigResult> => {
     try {
-      const normalized = normalizePersonalConfigDraft(draft);
+      const normalized = normalizePersonalConfigDraft(draft, loadedPersonalConfig?.config);
       loadedPersonalConfig = savePersonalConfigFile(
         app.getPath('userData'),
         normalized,

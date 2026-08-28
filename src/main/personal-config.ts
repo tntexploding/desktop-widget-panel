@@ -1,5 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import { isValidBriefRelayToken, normalizeBriefRelayBaseUrl } from './brief-relay-endpoint';
 import { normalizeLoopbackHost } from './local-endpoint';
 
 export interface ClassPeriodConfig {
@@ -76,10 +77,18 @@ export interface InformationAggregationConfig {
   };
 }
 
+export interface BriefRelayConfig {
+  enabled: boolean;
+  endpoint: string;
+  writeToken: string;
+  requestTimeoutMs: number;
+}
+
 export interface PersonalConfig {
   agenda: AgendaConfig;
   qqRuntime?: QQRuntimeConfig;
   informationAggregation?: InformationAggregationConfig;
+  briefRelay?: BriefRelayConfig;
 }
 
 export interface LoadedPersonalConfig {
@@ -189,7 +198,32 @@ export function validatePersonalConfig(config: PersonalConfig): string[] {
       warnings.push('informationAggregation.pollIntervalMs 建议不少于 15000 毫秒');
     }
   }
+
+  const relay = resolveBriefRelayConfig(config);
+  if (relay?.enabled) {
+    if (!normalizeBriefRelayBaseUrl(relay.endpoint)) {
+      warnings.push('briefRelay.endpoint 无效；远程地址必须使用 HTTPS，本机开发可使用 localhost HTTP');
+    }
+    if (!isValidBriefRelayToken(relay.writeToken)) {
+      warnings.push('briefRelay.writeToken 必须为 32–512 个 Bearer Token 安全字符');
+    }
+    if (!Number.isFinite(relay.requestTimeoutMs) || relay.requestTimeoutMs < 3000 || relay.requestTimeoutMs > 60000) {
+      warnings.push('briefRelay.requestTimeoutMs 必须在 3000–60000 毫秒之间');
+    }
+  }
   return warnings;
+}
+
+export function resolveBriefRelayConfig(config: PersonalConfig): BriefRelayConfig | undefined {
+  const relay = config.briefRelay;
+  if (!relay) return undefined;
+  const environmentToken = process.env.DESKTOP_CONSOLE_BRIEF_WRITE_TOKEN?.trim();
+  return {
+    enabled: relay.enabled === true,
+    endpoint: typeof relay.endpoint === 'string' ? relay.endpoint.trim() : '',
+    writeToken: environmentToken || (typeof relay.writeToken === 'string' ? relay.writeToken.trim() : ''),
+    requestTimeoutMs: Number(relay.requestTimeoutMs) || 10000,
+  };
 }
 
 export function loadPersonalConfig(userDataPath: string): LoadedPersonalConfig {
@@ -233,7 +267,7 @@ export function savePersonalConfigFile(
   }
   const temporaryPath = `${targetPath}.${process.pid}.tmp`;
   try {
-    fs.writeFileSync(temporaryPath, `${JSON.stringify(config, null, 2)}\n`, 'utf8');
+    fs.writeFileSync(temporaryPath, `${JSON.stringify(config, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
     try {
       fs.renameSync(temporaryPath, targetPath);
     } catch (error: any) {

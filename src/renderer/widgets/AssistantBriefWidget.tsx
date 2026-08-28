@@ -7,6 +7,7 @@ import type {
 } from '../../shared/types';
 import AssistantBriefFocusPanel from './AssistantBriefFocusPanel';
 import AssistantBriefSections from './AssistantBriefSections';
+import AssistantBriefRelayControl from './AssistantBriefRelayControl';
 import './AssistantBriefWidget.css';
 
 interface AssistantBriefWidgetSettings extends WidgetSettings {
@@ -117,6 +118,8 @@ function AssistantBriefWidget({ settings, onSettingsChange }: {
           <button type="button" disabled={exporting} onClick={() => void exportSnapshot()}>{exporting ? '导出中' : '导出 JSON'}</button>
         </div>
       </header>
+
+      <AssistantBriefRelayControl options={options} />
 
       {(error || notice) && <div className={`assistant-brief-notice${error ? ' is-error' : ''}`} role={error ? 'alert' : 'status'}>{error || notice}</div>}
 

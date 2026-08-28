@@ -56,5 +56,11 @@
       "negativeKeywords": [],
       "announcementKeywords": ["通知", "截止", "调整", "作业", "考试", "上课", "报名", "DDL"]
     }
+  },
+  "briefRelay": {
+    "enabled": false,
+    "endpoint": "http://127.0.0.1:8787",
+    "writeToken": "",
+    "requestTimeoutMs": 10000
   }
 }

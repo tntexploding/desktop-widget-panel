@@ -7,6 +7,7 @@ out/
 
 # Runtime data
 panel-data/
+services/brief-relay/data/
 
 # Logs
 *.log

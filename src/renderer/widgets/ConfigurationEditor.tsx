@@ -3,12 +3,14 @@ import type { PersonalConfigDraft } from '../../shared/types';
 import AgendaConfigEditor from './AgendaConfigEditor';
 import AggregationConfigEditor from './AggregationConfigEditor';
 import QQConfigEditor from './QQConfigEditor';
+import BriefRelayConfigEditor from './BriefRelayConfigEditor';
 
-type Section = 'agenda' | 'aggregation' | 'qq';
+type Section = 'agenda' | 'aggregation' | 'relay' | 'qq';
 
 const SECTIONS: Array<{ id: Section; label: string }> = [
   { id: 'agenda', label: '日程' },
   { id: 'aggregation', label: '聚合' },
+  { id: 'relay', label: '设备' },
   { id: 'qq', label: 'QQ' },
 ];
 
@@ -39,6 +41,12 @@ function ConfigurationEditor({ draft, onChange }: {
           <AggregationConfigEditor
             value={draft.informationAggregation}
             onChange={(informationAggregation) => onChange({ ...draft, informationAggregation })}
+          />
+        )}
+        {section === 'relay' && (
+          <BriefRelayConfigEditor
+            value={draft.briefRelay}
+            onChange={(briefRelay) => onChange({ ...draft, briefRelay })}
           />
         )}
         {section === 'qq' && (

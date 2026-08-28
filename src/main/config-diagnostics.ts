@@ -12,6 +12,8 @@ import type {
   LoadedPersonalConfig,
   PersonalConfig,
 } from './personal-config';
+import { resolveBriefRelayConfig } from './personal-config';
+import { isValidBriefRelayToken, normalizeBriefRelayBaseUrl } from './brief-relay-endpoint';
 
 const DEFAULT_PERIODS: Record<string, { start: string; end: string }> = {
   '1-2': { start: '08:00', end: '09:45' },
@@ -62,6 +64,8 @@ export function createPersonalConfigDraft(config: PersonalConfig): PersonalConfi
   const term = config.agenda?.term;
   const runtime = config.qqRuntime;
   const aggregation = config.informationAggregation;
+  const relay = config.briefRelay;
+  const effectiveRelay = resolveBriefRelayConfig(config);
   return {
     agenda: {
       term: term ? {
@@ -119,13 +123,22 @@ export function createPersonalConfigDraft(config: PersonalConfig): PersonalConfi
         announcementKeywords: [...(aggregation?.interests?.announcementKeywords || [])],
       },
     },
+    briefRelay: {
+      enabled: relay?.enabled ?? false,
+      endpoint: relay?.endpoint || '',
+      writeToken: '',
+      writeTokenConfigured: isValidBriefRelayToken(effectiveRelay?.writeToken),
+      requestTimeoutMs: relay?.requestTimeoutMs || 10000,
+    },
   };
 }
 
-export function normalizePersonalConfigDraft(draft: PersonalConfigDraft): PersonalConfig {
+export function normalizePersonalConfigDraft(draft: PersonalConfigDraft, currentConfig?: PersonalConfig): PersonalConfig {
   const term = draft.agenda?.term;
   const runtime = draft.qqRuntime;
   const aggregation = draft.informationAggregation;
+  const relay = draft.briefRelay;
+  const submittedRelayToken = clean(relay?.writeToken);
   return {
     agenda: {
       term: term ? {
@@ -185,6 +198,12 @@ export function normalizePersonalConfigDraft(draft: PersonalConfigDraft): Person
         negativeKeywords: (aggregation?.interests?.negativeKeywords || []).map((item) => clean(item)).filter(Boolean),
         announcementKeywords: (aggregation?.interests?.announcementKeywords || []).map((item) => clean(item)).filter(Boolean),
       },
+    },
+    briefRelay: {
+      enabled: relay?.enabled === true,
+      endpoint: clean(relay?.endpoint),
+      writeToken: submittedRelayToken || currentConfig?.briefRelay?.writeToken || '',
+      requestTimeoutMs: numberValue(relay?.requestTimeoutMs, 10000, 3000, 60000),
     },
   };
 }
@@ -360,13 +379,40 @@ export function buildConfigurationSnapshot(context: ConfigurationDiagnosticConte
     summary: aggregation?.enabled ? `消息保留 ${aggregation.retentionDays} 天，最多 ${aggregation.maxStoredMessages} 条` : '信息聚合未启用',
   });
 
+  const relay = resolveBriefRelayConfig(config);
+  const normalizedRelayEndpoint = normalizeBriefRelayBaseUrl(relay?.endpoint);
+  checks.push({
+    id: 'relay-endpoint',
+    category: 'relay',
+    label: '简报中继地址',
+    status: !relay?.enabled ? 'skipped' : normalizedRelayEndpoint ? 'pass' : 'fail',
+    summary: !relay?.enabled ? '设备简报中继未启用' : normalizedRelayEndpoint ? '发布地址符合安全策略' : '地址无效或远程连接未使用 HTTPS',
+    detail: normalizedRelayEndpoint || undefined,
+    recommendation: !relay?.enabled || normalizedRelayEndpoint ? undefined : '填写 HTTPS 地址；本机联调可使用 http://127.0.0.1:8787。',
+  });
+  checks.push({
+    id: 'relay-write-token',
+    category: 'relay',
+    label: '中继写入凭据',
+    status: !relay?.enabled ? 'skipped' : isValidBriefRelayToken(relay.writeToken) ? 'pass' : 'fail',
+    summary: !relay?.enabled ? '设备简报中继未启用' : isValidBriefRelayToken(relay.writeToken) ? '写入令牌已配置且不会回显' : '尚未配置有效写入令牌',
+    recommendation: relay?.enabled && !isValidBriefRelayToken(relay.writeToken) ? '填写服务端 BRIEF_RELAY_WRITE_TOKEN 对应的令牌，至少 32 个 Bearer Token 安全字符。' : undefined,
+  });
+  checks.push({
+    id: 'relay-manual-only',
+    category: 'relay',
+    label: '发布触发方式',
+    status: relay?.enabled ? 'pass' : 'skipped',
+    summary: relay?.enabled ? '仅在今日简报中手动发布；不会后台自动上传' : '设备简报中继未启用',
+  });
+
   checks.push(privacyCheck(sourcePathValue, context.userDataPath));
   checks.push({
     id: 'privacy-token-redaction',
     category: 'privacy',
     label: '接口凭据保护',
     status: 'pass',
-    summary: '诊断结果不会返回 OneBot Token',
+    summary: '诊断结果不会返回 OneBot 或设备中继令牌',
   });
   try {
     fs.accessSync(context.userDataPath, fs.constants.R_OK | fs.constants.W_OK);

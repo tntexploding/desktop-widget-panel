@@ -55,6 +55,12 @@ test('configuration diagnostics are read-only, redacted and actionable', () => {
         groups: [],
         interests: { positiveKeywords: ['课程'], negativeKeywords: [], announcementKeywords: ['通知'] },
       },
+      briefRelay: {
+        enabled: true,
+        endpoint: 'https://brief.example.test/relay',
+        writeToken: 'diagnostic-secret-write-token-0123456789',
+        requestTimeoutMs: 10000,
+      },
     };
     const sourcePath = path.join(dataDir, 'personal-config.json');
     fs.writeFileSync(sourcePath, '{}');
@@ -76,7 +82,12 @@ test('configuration diagnostics are read-only, redacted and actionable', () => {
     assert.equal(snapshot.overallStatus, 'attention');
     assert.equal(snapshot.checks.find((check) => check.id === 'agenda-source').status, 'pass');
     assert.equal(snapshot.checks.find((check) => check.id === 'aggregation-groups').status, 'warning');
+    assert.equal(snapshot.checks.find((check) => check.id === 'relay-endpoint').status, 'pass');
+    assert.equal(snapshot.checks.find((check) => check.id === 'relay-write-token').status, 'pass');
+    assert.equal(snapshot.config.briefRelay.writeToken, '');
+    assert.equal(snapshot.config.briefRelay.writeTokenConfigured, true);
     assert.equal(JSON.stringify(snapshot).includes('accessToken'), false);
+    assert.equal(JSON.stringify(snapshot).includes('diagnostic-secret-write-token'), false);
   } finally {
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
@@ -87,9 +98,36 @@ test('configuration draft normalization applies safe operating bounds', () => {
   draft.informationAggregation.pollIntervalMs = 100;
   draft.informationAggregation.retentionDays = 999;
   draft.qqRuntime.astrBot.healthPort = 99999;
-  const normalized = normalizePersonalConfigDraft(draft);
+  draft.briefRelay.enabled = true;
+  draft.briefRelay.endpoint = 'https://brief.example.test';
+  draft.briefRelay.requestTimeoutMs = 999999;
+  const normalized = normalizePersonalConfigDraft(draft, {
+    agenda: {},
+    briefRelay: {
+      enabled: true,
+      endpoint: 'https://old.example.test',
+      writeToken: 'preserved-write-token-01234567890123456789',
+      requestTimeoutMs: 10000,
+    },
+  });
 
   assert.equal(normalized.informationAggregation.pollIntervalMs, 15000);
   assert.equal(normalized.informationAggregation.retentionDays, 90);
   assert.equal(normalized.qqRuntime.astrBot.healthPort, 65535);
+  assert.equal(normalized.briefRelay.requestTimeoutMs, 60000);
+  assert.equal(normalized.briefRelay.writeToken, 'preserved-write-token-01234567890123456789');
+});
+
+test('configuration draft reports only a valid relay token as configured', () => {
+  const invalid = createPersonalConfigDraft({
+    agenda: {},
+    briefRelay: {
+      enabled: true,
+      endpoint: 'https://brief.example.test',
+      writeToken: 'too-short',
+      requestTimeoutMs: 10000,
+    },
+  });
+  assert.equal(invalid.briefRelay.writeToken, '');
+  assert.equal(invalid.briefRelay.writeTokenConfigured, false);
 });

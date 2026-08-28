@@ -65,6 +65,9 @@ export interface ElectronAPI {
   // 个人助理：今日简报与设备只读投影
   getAssistantBriefSnapshot: (options?: AssistantBriefSnapshotOptions) => Promise<AssistantBriefSnapshot>;
   exportAssistantBriefSnapshot: (options?: AssistantBriefSnapshotOptions) => Promise<AssistantBriefExportResult>;
+  getAssistantBriefRelayStatus: () => Promise<AssistantBriefRelayStatus>;
+  publishAssistantBriefSnapshot: (options?: AssistantBriefSnapshotOptions) => Promise<AssistantBriefPublishResult>;
+  onAssistantBriefRelayStatus: (callback: (data: AssistantBriefRelayStatus) => void) => () => void;
   // QQ 本地运行时
   getQQRuntimeStatus: () => Promise<QQRuntimeStatus>;
   switchQQRuntime: (data: { target: 'personal' | 'bot'; force?: boolean }) => Promise<QQRuntimeSwitchResult>;
@@ -297,6 +300,28 @@ export interface AssistantBriefExportResult {
   snapshot?: AssistantBriefSnapshot;
 }
 
+export type AssistantBriefRelayState = 'disabled' | 'unconfigured' | 'ready' | 'publishing' | 'queued' | 'published';
+
+export interface AssistantBriefRelayStatus {
+  enabled: boolean;
+  configured: boolean;
+  state: AssistantBriefRelayState;
+  endpoint?: string;
+  pending: boolean;
+  lastAttemptAt?: string;
+  lastSuccessAt?: string;
+  lastPublishedGeneratedAt?: string;
+  revision?: number;
+  etag?: string;
+  error?: string;
+}
+
+export interface AssistantBriefPublishResult {
+  success: boolean;
+  error?: string;
+  status: AssistantBriefRelayStatus;
+}
+
 export type QQRuntimeMode = 'personal' | 'bot' | 'stopped' | 'mixed' | 'transitioning' | 'error' | 'unconfigured';
 
 export interface QQRuntimeStatus {
@@ -396,7 +421,7 @@ export interface AggregationFeedbackRequest extends AggregationSnapshotOptions {
 }
 
 export type DiagnosticCheckStatus = 'pass' | 'warning' | 'fail' | 'skipped';
-export type DiagnosticCategory = 'configuration' | 'agenda' | 'qq' | 'aggregation' | 'privacy';
+export type DiagnosticCategory = 'configuration' | 'agenda' | 'qq' | 'aggregation' | 'relay' | 'privacy';
 
 export interface DiagnosticCheck {
   id: string;
@@ -464,6 +489,13 @@ export interface PersonalConfigDraft {
       negativeKeywords: string[];
       announcementKeywords: string[];
     };
+  };
+  briefRelay: {
+    enabled: boolean;
+    endpoint: string;
+    writeToken: string;
+    writeTokenConfigured: boolean;
+    requestTimeoutMs: number;
   };
 }
 
