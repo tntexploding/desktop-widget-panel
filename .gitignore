@@ -30,6 +30,7 @@ Desktop.ini
 .env
 .env.local
 .env.*.local
+config/personal.local.json
 
 # Electron build artifacts
 release/

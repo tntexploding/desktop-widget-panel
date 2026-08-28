@@ -23,15 +23,18 @@ const defaultWidgets: WidgetConfig[] = [
 
 // 从 WidgetConfig 生成 react-grid-layout 的 Layout
 function toLayout(widgets: WidgetConfig[]): LayoutItem[] {
-  return widgets.map((w) => ({
-    i: w.id,
-    x: w.gridColumn,
-    y: w.gridRow,
-    w: w.colSpan,
-    h: w.rowSpan,
-    minW: 1,
-    minH: 1,
-  }));
+  return widgets.map((w) => {
+    const info = widgetTypes.find((type) => type.type === w.type);
+    return {
+      i: w.id,
+      x: w.gridColumn,
+      y: w.gridRow,
+      w: w.colSpan,
+      h: w.rowSpan,
+      minW: info?.minColSpan ?? 1,
+      minH: info?.minRowSpan ?? 1,
+    };
+  });
 }
 
 // 网格常量 — 唯一的基准
@@ -218,22 +221,31 @@ function App() {
     const info = widgetTypes.find((w) => w.type === type);
     if (!info) return;
     const id = `${type}-${Date.now()}`;
+    const settings = structuredClone(info.defaultSettings ?? {});
     const newWidget: WidgetConfig = {
       id,
       type,
       title: info.label,
       gridColumn: 0,
       gridRow: 0,
-      colSpan: Math.min(info.defaultColSpan, 3),
-      rowSpan: Math.min(info.defaultRowSpan, 4),
-      settings: type === 'api' ? { url: '', interval: 30000, displayFields: [] } : {},
+      colSpan: info.defaultColSpan,
+      rowSpan: info.defaultRowSpan,
+      settings,
     };
     setWidgets((prev) => {
       const updated = [...prev, newWidget];
       saveToFile(updated);
       return updated;
     });
-    setLayouts((prev) => [...prev, { i: id, x: 0, y: 0, w: Math.min(info.defaultColSpan, 3), h: Math.min(info.defaultRowSpan, 4), minW: 1, minH: 1 } as LayoutItem]);
+    setLayouts((prev) => [...prev, {
+      i: id,
+      x: 0,
+      y: 0,
+      w: info.defaultColSpan,
+      h: info.defaultRowSpan,
+      minW: info.minColSpan ?? 1,
+      minH: info.minRowSpan ?? 1,
+    } as LayoutItem]);
     setShowMenu(false);
   };
 
@@ -281,8 +293,7 @@ function App() {
 
   // 跨磁贴通信：任务计划 → 日程/快捷启动
   useEffect(() => {
-    if (!window.electronAPI?.onCrossWidgetEvent) return;
-    window.electronAPI.onCrossWidgetEvent((data: any) => {
+    const unsubscribeCrossWidget = window.electronAPI?.onCrossWidgetEvent?.((data: any) => {
       if (data.type === 'addCalendarEvent') {
         // 找到第一个日程磁贴，注入事件
         setWidgets((prev) => {
@@ -316,16 +327,8 @@ function App() {
       }
     });
 
-    // QQ 通知转发：任务计划通过 QQ 发送消息
-    if (window.electronAPI?.onTaskNotifyQQ) {
-      window.electronAPI.onTaskNotifyQQ((data: any) => {
-        window.electronAPI?.sendQQMessage(data);
-      });
-    }
-
     return () => {
-      window.electronAPI?.offCrossWidgetEvent();
-      window.electronAPI?.offTaskNotifyQQ();
+      unsubscribeCrossWidget?.();
     };
   }, [saveToFile]);
 
@@ -375,8 +378,8 @@ function App() {
       <ResponsiveGridLayout
         className="grid-container"
         layouts={{ lg: layouts }}
-        breakpoints={{ lg: 1200, md: 996, sm: 768 }}
-        cols={{ lg: COLS, md: 16, sm: 8 }}
+        breakpoints={{ lg: 0 }}
+        cols={{ lg: COLS }}
         rowHeight={ROW_HEIGHT}
         margin={[0, 0]}
         containerPadding={[0, 0]}
@@ -403,6 +406,7 @@ function App() {
                 onTitleChange={updateWidgetTitle}
               >
                 <Component
+                  widgetId={config.id}
                   settings={config.settings}
                   onSettingsChange={(s: any) => updateWidgetSettings(config.id, s)}
                 />

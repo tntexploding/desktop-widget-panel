@@ -1,0 +1,60 @@
+{
+  "agenda": {
+    "term": {
+      "id": "2026-fall",
+      "label": "2026 秋季学期",
+      "timezone": "Asia/Shanghai",
+      "utcOffset": "+08:00",
+      "weekOneMonday": "2026-08-31",
+      "sourcePath": "C:\\path\\to\\class-schedule.xls",
+      "sheetName": "班级课表",
+      "periods": {
+        "1-2": { "start": "08:00", "end": "09:45" },
+        "3-4": { "start": "10:05", "end": "11:50" },
+        "5-6": { "start": "14:00", "end": "15:45" },
+        "7-8": { "start": "16:05", "end": "17:50" },
+        "9-10": { "start": "18:40", "end": "20:25" },
+        "11-12": { "start": "20:45", "end": "22:30" }
+      }
+    }
+  },
+  "qqRuntime": {
+    "enabled": true,
+    "rollbackToPersonalOnBotFailure": true,
+    "astrBot": {
+      "executable": "C:\\path\\to\\AstrBot.exe",
+      "installRoot": "C:\\path\\to\\AstrBot",
+      "healthHost": "127.0.0.1",
+      "healthPort": 6199,
+      "startupTimeoutMs": 45000,
+      "keepRunningInPersonalMode": true
+    },
+    "napCat": {
+      "installRoot": "C:\\path\\to\\NapCat.Shell",
+      "launcherExecutable": "C:\\path\\to\\NapCat.Shell\\NapCatWinBootMain.exe",
+      "quickLoginScript": "C:\\path\\to\\NapCat.Shell\\napcat.quick.bat",
+      "configDir": "C:\\path\\to\\NapCat.Shell\\resources\\app\\napcat\\config",
+      "startupTimeoutMs": 45000
+    },
+    "personalQQ": {
+      "executable": "C:\\path\\to\\Tencent\\QQNT\\QQ.exe",
+      "processRoot": "C:\\path\\to\\Tencent\\QQNT"
+    }
+  },
+  "informationAggregation": {
+    "enabled": true,
+    "pollIntervalMs": 30000,
+    "historyCountPerGroup": 80,
+    "retentionDays": 7,
+    "topicLookbackHours": 48,
+    "topicWindowMinutes": 120,
+    "maxStoredMessages": 5000,
+    "maxTopics": 30,
+    "groups": [],
+    "interests": {
+      "positiveKeywords": [],
+      "negativeKeywords": [],
+      "announcementKeywords": ["通知", "截止", "调整", "作业", "考试", "上课", "报名", "DDL"]
+    }
+  }
+}

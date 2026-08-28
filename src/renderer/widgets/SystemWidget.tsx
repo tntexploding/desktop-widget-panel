@@ -191,7 +191,7 @@ function SystemWidget({ settings }: { settings?: SystemSettings }) {
     if (window.electronAPI?.onSystemData) {
       // Start monitor on demand
       window.electronAPI.startMonitor?.();
-      window.electronAPI.onSystemData((data) => {
+      const unsubscribe = window.electronAPI.onSystemData((data) => {
         setResources(parseRealData(data));
         setNetwork({
           rxSec: data.network.rxSec,
@@ -199,7 +199,7 @@ function SystemWidget({ settings }: { settings?: SystemSettings }) {
         });
       });
       return () => {
-        window.electronAPI?.offSystemData();
+        unsubscribe();
         window.electronAPI?.stopMonitor?.();
       };
     }

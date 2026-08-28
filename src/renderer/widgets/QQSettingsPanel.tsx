@@ -20,10 +20,10 @@ function QQSettingsPanel({ settings, onChange }: Props) {
     <>
       <MenuSection title="连接">
         <TextField
-          label="NapCat 地址"
-          value={settings.napcatApiUrl ?? 'http://127.0.0.1:5800'}
+          label="NapCat 地址（可选）"
+          value={settings.napcatApiUrl ?? ''}
           onChange={(v) => update({ napcatApiUrl: v })}
-          placeholder="http://127.0.0.1:5800"
+          placeholder="留空使用本地托管配置"
         />
       </MenuSection>
       <MenuDivider />

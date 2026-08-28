@@ -187,9 +187,13 @@ function initDefaults() {
   ensureDirs();
   if (!fs.existsSync(getLayoutPath())) {
     for (const w of defaultWidgets) {
-      saveWidgetFile(w);
+      fs.writeFileSync(
+        path.join(getWidgetsDir(), `${w.id}.json`),
+        JSON.stringify(w, null, 2),
+        'utf-8',
+      );
     }
-    saveLayoutFile(defaultLayout);
+    fs.writeFileSync(getLayoutPath(), JSON.stringify(defaultLayout, null, 2), 'utf-8');
   }
 }
 

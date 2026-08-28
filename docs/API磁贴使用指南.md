@@ -1,29 +1,35 @@
 # API 磁贴使用指南
 
-API 磁贴可以从任意 HTTP 接口拉取 JSON 数据并显示在面板上。支持 GET/POST 请求、自定义请求头、嵌套数据路径提取、字段别名等功能。
+API 数据磁贴用于定时拉取 HTTP JSON 接口，并将选定字段显示在桌面面板中。请求由 React 渲染进程中的浏览器 `fetch` 发起。
 
----
+## 添加磁贴
 
-## 基本用法
+1. 点击面板右下角 `+`。
+2. 选择 `API 数据`。
+3. 右键新磁贴，配置请求和数据显示方式。
 
-右键点击 API 磁贴，在设置面板中配置：
+未填写 API 地址时，磁贴会显示“未配置 API 地址”。
+
+## 配置项
 
 | 设置项 | 说明 | 示例 |
 |--------|------|------|
-| API 地址 | 接口 URL | `https://api.example.com/data` |
-| 请求方法 | GET 或 POST | `GET` |
-| 请求头 | JSON 格式的 HTTP 头 | `{"Authorization": "Bearer token123"}` |
-| 请求体 | POST 时的请求体 | `{"city": "beijing"}` |
-| 刷新间隔 | 自动刷新秒数 | `30` |
-| 数据路径 | 从返回 JSON 中提取数据的路径 | `data.current` |
-| 显示字段 | 要显示的字段名，逗号分隔 | `temp, humidity, wind` |
-| 字段别名 | 字段的中文显示名 | `temp:温度, humidity:湿度` |
+| API 地址 | JSON 接口 URL | `http://localhost:3456/system` |
+| 请求方法 | `GET` 或 `POST` | `GET` |
+| 请求头 | JSON 对象格式的 HTTP Header | `{"Authorization":"Bearer token"}` |
+| 请求体 | `POST` 时原样发送的文本 | `{"message":"hello"}` |
+| 刷新间隔 | 自动刷新秒数，界面范围为 5 到 3600 秒 | `30` |
+| 数据路径 | 从响应 JSON 中提取子对象或数组 | `data.0` |
+| 显示字段 | 逗号分隔的字段路径 | `hostname, uptime_hours` |
+| 字段别名 | `字段路径:显示名称`，逗号分隔 | `hostname:主机名, uptime_hours:运行时间` |
 
----
+如果 `POST` 请求没有显式提供 `Content-Type`，磁贴会自动添加 `application/json`。
 
-## 数据路径
+## 数据提取规则
 
-很多 API 返回的数据是嵌套的，例如：
+### 嵌套对象
+
+接口返回：
 
 ```json
 {
@@ -37,121 +43,121 @@ API 磁贴可以从任意 HTTP 接口拉取 JSON 数据并显示在面板上。�
 }
 ```
 
-- 如果你想显示 `current` 下的字段，数据路径填 `data.current`
-- 留空则使用根对象
-- 支持数组索引：`data.list.0` 表示取数组第一个元素
+可以设置：
 
----
-
-## 字段别名
-
-默认显示字段的原始 key 名。通过字段别名可以映射为更友好的名称：
-
-```
-temp:温度, humidity:湿度, wind_speed:风速
+```text
+数据路径: data.current
+显示字段: temp, humidity
+字段别名: temp:温度, humidity:湿度
 ```
 
-冒号左边是字段路径，右边是显示名称。
+### 数组索引
 
----
+路径使用英文句点分隔，也支持数组索引：
 
-## 示例接口
-
-### 1. 公共天气 API（wttr.in）
-
-无需注册，直接使用：
-
-- API 地址：`https://wttr.in/Beijing?format=j1`
-- 数据路径：`current_condition.0`
-- 显示字段：`temp_C, humidity, weatherDesc.0.value, windspeedKmph`
-- 字段别名：`temp_C:温度°C, humidity:湿度%, weatherDesc.0.value:天气, windspeedKmph:风速km/h`
-- 刷新间隔：`300`（5 分钟）
-
-### 2. 随机用户 API（测试用）
-
-- API 地址：`https://randomuser.me/api/`
-- 数据路径：`results.0`
-- 显示字段：`name.first, name.last, email, location.city, location.country`
-- 字段别名：`name.first:名, name.last:姓, email:邮箱, location.city:城市, location.country:国家`
-- 刷新间隔：`60`
-
-### 3. GitHub 仓库信息
-
-- API 地址：`https://api.github.com/repos/microsoft/vscode`
-- 显示字段：`full_name, stargazers_count, forks_count, open_issues_count, language`
-- 字段别名：`full_name:仓库, stargazers_count:Stars, forks_count:Forks, open_issues_count:Issues, language:语言`
-- 刷新间隔：`300`
-
-### 4. IP 信息查询
-
-- API 地址：`https://ipapi.co/json/`
-- 显示字段：`ip, city, region, country_name, org`
-- 字段别名：`ip:IP 地址, city:城市, region:地区, country_name:国家, org:运营商`
-- 刷新间隔：`3600`（1 小时）
-
-### 5. 加密货币价格（CoinGecko）
-
-- API 地址：`https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum&vs_currencies=usd,cny`
-- 显示字段：`bitcoin.usd, bitcoin.cny, ethereum.usd, ethereum.cny`
-- 字段别名：`bitcoin.usd:BTC/USD, bitcoin.cny:BTC/CNY, ethereum.usd:ETH/USD, ethereum.cny:ETH/CNY`
-- 刷新间隔：`60`
-
----
-
-## 自建 API 服务
-
-如果你想展示自己的数据，可以搭建一个简单的本地 HTTP 服务。下面是一个 Node.js 示例：
-
-```javascript
-// api-server.js
-// 运行: node api-server.js
-const http = require('http');
-const os = require('os');
-
-const server = http.createServer((req, res) => {
-  res.setHeader('Content-Type', 'application/json');
-  res.setHeader('Access-Control-Allow-Origin', '*');
-
-  if (req.url === '/status') {
-    res.end(JSON.stringify({
-      hostname: os.hostname(),
-      platform: os.platform(),
-      uptime_hours: Math.round(os.uptime() / 3600 * 10) / 10,
-      cpu_count: os.cpus().length,
-      total_mem_gb: Math.round(os.totalmem() / 1073741824 * 10) / 10,
-      free_mem_gb: Math.round(os.freemem() / 1073741824 * 10) / 10,
-      load_avg: os.loadavg()[0].toFixed(2),
-    }));
-  } else if (req.url === '/time') {
-    const now = new Date();
-    res.end(JSON.stringify({
-      timestamp: now.toISOString(),
-      unix: Math.floor(now.getTime() / 1000),
-      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-    }));
-  } else {
-    res.end(JSON.stringify({
-      message: '可用接口: /status, /time',
-    }));
-  }
-});
-
-server.listen(3456, () => {
-  console.log('API 服务运行在 http://localhost:3456');
-});
+```text
+data.0
+results.0.name.first
+weatherDesc.0.value
 ```
 
-配置磁贴：
-- API 地址：`http://localhost:3456/status`
-- 显示字段：`hostname, uptime_hours, cpu_count, total_mem_gb, free_mem_gb`
-- 字段别名：`hostname:主机名, uptime_hours:运行时间(h), cpu_count:CPU 核心, total_mem_gb:总内存GB, free_mem_gb:空闲内存GB`
+### 返回数组
 
----
+数据路径提取结果为数组时，磁贴会显示数组总数，并使用第一项渲染字段。
+
+### 自动字段
+
+没有设置“显示字段”时：
+
+- 对象：显示前 8 个一级字段。
+- 数组：使用第一项，再显示该对象前 8 个一级字段。
+- 基本类型：直接居中显示值。
+
+对象值会通过 `JSON.stringify` 显示。数字最多保留两位小数；布尔值显示为 `✓` 或 `✗`。
+
+## 仓库内示例服务
+
+项目已经提供本地示例服务：
+
+```bash
+node examples/api-server.js
+```
+
+服务默认监听 `http://localhost:3456`，并允许跨域请求。
+
+| 方法 | 地址 | 用途 |
+|------|------|------|
+| GET | `/system` | 当前计算机基础信息 |
+| GET | `/sensors` | 随机生成的传感器数据 |
+| GET | `/services` | 嵌套数组示例 |
+| GET | `/project` | 随机生成的项目统计 |
+| GET | `/time` | 当前时间 |
+| POST | `/echo` | 回显请求体 |
+
+### 示例一：系统信息
+
+```text
+API 地址: http://localhost:3456/system
+请求方法: GET
+显示字段: hostname, platform, uptime_hours, cpu_count, total_mem_gb, free_mem_gb
+字段别名: hostname:主机名, platform:平台, uptime_hours:运行时间(h), cpu_count:CPU 核心, total_mem_gb:总内存GB, free_mem_gb:空闲内存GB
+刷新间隔: 30
+```
+
+### 示例二：传感器数据
+
+```text
+API 地址: http://localhost:3456/sensors
+请求方法: GET
+显示字段: temperature, humidity, pressure, light, noise_db
+字段别名: temperature:温度°C, humidity:湿度%, pressure:气压hPa, light:光照lux, noise_db:噪音dB
+刷新间隔: 10
+```
+
+### 示例三：嵌套数组
+
+`/services` 返回 `{ code, data, total }`，其中 `data` 是服务数组。
+
+```text
+API 地址: http://localhost:3456/services
+请求方法: GET
+数据路径: data
+显示字段: name, status, uptime_min, cpu, mem_mb
+字段别名: name:服务, status:状态, uptime_min:运行(min), cpu:CPU%, mem_mb:内存MB
+刷新间隔: 30
+```
+
+磁贴会显示服务总数，并展示第一条服务记录。
+
+### 示例四：POST 回显
+
+```text
+API 地址: http://localhost:3456/echo
+请求方法: POST
+请求体: {"message":"hello","count":42}
+显示字段: received_at, your_message, your_count, body_size
+字段别名: received_at:接收时间, your_message:消息, your_count:数值, body_size:请求体长度
+刷新间隔: 30
+```
+
+## 外部接口
+
+外部 JSON API 也可以使用，但接口可用性、认证方式、速率限制和字段结构由服务提供方决定。配置前应先在浏览器或命令行中确认响应格式，并根据需要提供允许跨域访问的服务端配置。
+
+## 错误处理
+
+| 场景 | 磁贴行为 |
+|------|----------|
+| URL 未配置 | 显示“未配置 API 地址” |
+| HTTP 状态不是 2xx | 显示状态码和状态文本 |
+| 响应不是 JSON | 显示请求失败信息 |
+| 数据路径不存在 | 显示“路径未找到数据” |
+| 请求头不是合法 JSON | 当前版本会忽略该请求头配置 |
 
 ## 注意事项
 
-1. **跨域限制**：Electron 环境下通常没有 CORS 限制，但如果在浏览器中开发调试，部分 API 可能会被浏览器拦截
-2. **请求频率**：请合理设置刷新间隔，避免触发 API 的速率限制
-3. **数据格式**：目前仅支持返回 JSON 格式的接口
-4. **数组数据**：如果接口返回数组，默认显示第一条数据的字段
-5. **认证接口**：需要认证的 API 可以在请求头中配置 Token，格式为 `{"Authorization": "Bearer your-token"}`
+1. **跨域访问**：请求由 Chromium 的 `fetch` 发起，目标服务需要允许当前来源或使用合适的 CORS 配置。仓库内示例服务已经设置 `Access-Control-Allow-Origin: *`。
+2. **敏感信息**：请求头和请求体会随磁贴配置写入本地 JSON。不要在共享计算机上保存不应落盘的 Token。
+3. **请求频率**：合理设置刷新间隔，避免触发外部接口限流。
+4. **数据规模**：磁贴适合展示摘要字段，不适合直接渲染大型 JSON。
+5. **超时控制**：当前版本没有自定义请求超时配置。

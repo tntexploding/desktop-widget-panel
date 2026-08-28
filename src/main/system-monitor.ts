@@ -2,6 +2,8 @@ import * as si from 'systeminformation';
 import { BrowserWindow } from 'electron';
 
 let timerId: NodeJS.Timeout | undefined;
+let subscriberCount = 0;
+let monitorRunning = false;
 
 // Cache process data separately (heavy operation)
 let cachedTopCpuProcs: { name: string; cpu: number }[] = [];
@@ -33,7 +35,11 @@ export interface SystemData {
   };
 }
 
-export function startSystemMonitor(_window: BrowserWindow, interval = 3000) {
+export function startSystemMonitor(interval = 3000) {
+  subscriberCount++;
+  if (monitorRunning) return;
+  monitorRunning = true;
+
   const update = async () => {
     try {
       // Fetch lightweight data every tick
@@ -98,6 +104,7 @@ export function startSystemMonitor(_window: BrowserWindow, interval = 3000) {
 
   // First update, then schedule next after completion to avoid overlap
   const scheduleNext = () => {
+    if (!monitorRunning) return;
     timerId = setTimeout(async () => {
       await update();
       scheduleNext();
@@ -106,7 +113,11 @@ export function startSystemMonitor(_window: BrowserWindow, interval = 3000) {
   update().then(scheduleNext);
 }
 
-export function stopSystemMonitor() {
+export function stopSystemMonitor(force = false) {
+  subscriberCount = force ? 0 : Math.max(0, subscriberCount - 1);
+  if (subscriberCount > 0) return;
+
+  monitorRunning = false;
   if (timerId) {
     clearTimeout(timerId);
     timerId = undefined;

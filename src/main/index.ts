@@ -3,9 +3,36 @@ import * as fs from 'fs';
 
 import * as path from 'path';
 import { registerStorageHandlers } from './storage';
-import { startQQBridge, stopQQBridge, sendMessage, pollMessages } from './qq-bridge';
+import { startQQBridge, stopQQBridge, sendMessage, pollMessages, fetchGroupMessagesStrict } from './qq-bridge';
 import { startScheduler, stopScheduler, updateSchedulerTasks, runTaskNow, getTaskLogs, killTask } from './task-scheduler';
 import { registerPluginHandlers } from './plugin-loader';
+import { AgendaService } from './agenda-service';
+import { loadPersonalConfig, savePersonalConfigFile } from './personal-config';
+import type { LoadedPersonalConfig } from './personal-config';
+import { QQRuntimeManager } from './qq-runtime-manager';
+import { normalizeLoopbackHttpUrl } from './local-endpoint';
+import { InformationAggregationService } from './information-aggregation-service';
+import {
+  buildConfigurationSnapshot,
+  normalizePersonalConfigDraft,
+} from './config-diagnostics';
+import {
+  createAggregationSimulationDefaults,
+  runAggregationSimulation,
+} from './aggregation-simulator';
+import type {
+  AggregationFeedbackRequest,
+  AggregationSimulationExport,
+  AggregationSimulationRequest,
+  AggregationSnapshot,
+  AggregationSnapshotOptions,
+  ConfigurationSnapshot,
+  ConfigurationSnapshotOptions,
+  PersonalConfigDraft,
+  QQRuntimeStatus,
+  QQRuntimeSwitchResult,
+  SavePersonalConfigResult,
+} from '../shared/types';
 
 // GPU acceleration hints for transparent windows
 app.commandLine.appendSwitch('enable-features', 'CanvasOopRasterization');
@@ -22,10 +49,173 @@ if (process.platform === 'win32') {
 const windows: Map<number, BrowserWindow> = new Map();
 let tray: Tray | null = null;
 let isOnTop = false;
+const recentNotifications: Map<string, number> = new Map();
+let agendaService: AgendaService | null = null;
+let qqRuntimeManager: QQRuntimeManager | null = null;
+let informationAggregationService: InformationAggregationService | null = null;
+let loadedPersonalConfig: LoadedPersonalConfig | null = null;
+let personalConfigRestartRequired = false;
+let qqBridgeRunning = false;
 // 记录哪些显示器被选中（用 display.id）
 let activeDisplayIds: Set<number> = new Set();
 
 const { startSystemMonitor, stopSystemMonitor } = require('./system-monitor');
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function aggregationOptions(value: unknown): AggregationSnapshotOptions {
+  if (!isRecord(value)) return {};
+  return {
+    limit: Number.isFinite(Number(value.limit)) ? Number(value.limit) : undefined,
+    minimumScore: Number.isFinite(Number(value.minimumScore)) ? Number(value.minimumScore) : undefined,
+    includeIgnored: value.includeIgnored === true,
+  };
+}
+
+function invalidQQRuntimeResult(error: string): QQRuntimeSwitchResult {
+  const status = qqRuntimeManager?.getCachedStatus() || {
+    mode: 'unconfigured' as const,
+    transitioning: false,
+    updatedAt: new Date().toISOString(),
+    message: error,
+    components: {
+      personalQQ: { running: false, processCount: 0 },
+      napCat: { running: false, processCount: 0, apiHealthy: false },
+      astrBot: { running: false, processCount: 0, wsHealthy: false },
+    },
+  };
+  return { success: false, error, status };
+}
+
+function qqModeLabel(status?: QQRuntimeStatus): string {
+  switch (status?.mode) {
+    case 'personal': return '个人 QQ';
+    case 'bot': return 'Bot';
+    case 'mixed': return '冲突：双端同时运行';
+    case 'transitioning': return status.desiredMode === 'bot' ? '正在切到 Bot' : '正在切到个人 QQ';
+    case 'error': return '错误';
+    case 'unconfigured': return '未配置';
+    default: return '已停止';
+  }
+}
+
+function aggregationModeLabel(snapshot?: AggregationSnapshot): string {
+  switch (snapshot?.state) {
+    case 'unconfigured': return '待配置群号';
+    case 'waiting_for_bot': return '等待 Bot';
+    case 'syncing': return '正在同步';
+    case 'ready': return `${snapshot.stats.visibleTopics} 个主题`;
+    case 'error': return '同步异常';
+    default: return '初始化中';
+  }
+}
+
+function broadcastQQRuntimeStatus(status: QQRuntimeStatus) {
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (!win.isDestroyed()) win.webContents.send('qq-runtime-status', status);
+  }
+}
+
+function broadcastAggregationSnapshot(snapshot: AggregationSnapshot) {
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (!win.isDestroyed()) win.webContents.send('aggregation-snapshot', snapshot);
+  }
+}
+
+async function getConfigurationDiagnostics(
+  options: ConfigurationSnapshotOptions = {},
+): Promise<ConfigurationSnapshot> {
+  const loaded = loadedPersonalConfig || loadPersonalConfig(app.getPath('userData'));
+  loadedPersonalConfig = loaded;
+  const diagnosticAgendaService = personalConfigRestartRequired || !agendaService
+    ? new AgendaService(loaded.config.agenda, app.getPath('userData'), loaded.warnings)
+    : agendaService;
+  const diagnosticRuntimeManager = new QQRuntimeManager(loaded.config.qqRuntime, loaded.warnings);
+  const [agendaSnapshot, managedConnection] = await Promise.all([
+    diagnosticAgendaService.getSnapshot(new Date(), 3),
+    diagnosticRuntimeManager.getManagedNapCatConnection().catch(() => null),
+  ]);
+  const runtimeStatus = options.probeRuntime
+    ? await diagnosticRuntimeManager.refreshStatus()
+    : qqRuntimeManager?.getCachedStatus();
+  return buildConfigurationSnapshot({
+    loaded,
+    userDataPath: app.getPath('userData'),
+    runtimeStatus,
+    agendaSnapshot,
+    managedNapCatUrl: managedConnection?.napcatApiUrl,
+    probeRuntime: Boolean(options.probeRuntime),
+    restartRequired: personalConfigRestartRequired,
+  });
+}
+
+function runtimeCheckpointPath(): string {
+  return path.join(app.getPath('userData'), 'panel-data', 'qq-checkpoints.json');
+}
+
+async function resolveQQBridgeConfig(requested?: { napcatApiUrl?: string }) {
+  const managed = await qqRuntimeManager?.getManagedNapCatConnection();
+  const requestedUrl = requested?.napcatApiUrl?.trim();
+  const normalizedRequested = requestedUrl ? normalizeLoopbackHttpUrl(requestedUrl) : null;
+  if (requestedUrl && !normalizedRequested) throw new Error('NapCat 地址必须是本机 HTTP 回环地址');
+  const legacyDefault = 'http://127.0.0.1:5800';
+  const useManaged = Boolean(managed)
+    && (!normalizedRequested || normalizedRequested === legacyDefault || normalizedRequested === managed!.napcatApiUrl);
+  return {
+    napcatApiUrl: useManaged ? managed!.napcatApiUrl : (normalizedRequested || managed?.napcatApiUrl || 'http://127.0.0.1:4096'),
+    accessToken: useManaged ? managed?.accessToken : undefined,
+    checkpointPath: runtimeCheckpointPath(),
+  };
+}
+
+async function fetchAggregationGroupMessages(groupId: number, count: number) {
+  const managed = await qqRuntimeManager?.getManagedNapCatConnection();
+  if (!managed) throw new Error('未找到已启用的 NapCat OneBot HTTP 配置');
+  startQQBridge({
+    ...managed,
+    checkpointPath: runtimeCheckpointPath(),
+  });
+  qqBridgeRunning = true;
+  return fetchGroupMessagesStrict(groupId, count);
+}
+
+async function switchManagedQQRuntime(target: 'personal' | 'bot', force = false): Promise<QQRuntimeSwitchResult> {
+  if (!qqRuntimeManager) {
+    const status: QQRuntimeStatus = {
+      mode: 'unconfigured',
+      transitioning: false,
+      updatedAt: new Date().toISOString(),
+      message: 'QQ 运行时尚未初始化',
+      components: {
+        personalQQ: { running: false, processCount: 0 },
+        napCat: { running: false, processCount: 0, apiHealthy: false },
+        astrBot: { running: false, processCount: 0, wsHealthy: false },
+      },
+    };
+    return { success: false, error: status.message, status };
+  }
+
+  const result = await qqRuntimeManager.switchMode(target, force);
+  if (result.success && target === 'personal') {
+    stopQQBridge();
+    qqBridgeRunning = false;
+  } else if (result.success && target === 'bot') {
+    try {
+      const bridgeConfig = await resolveQQBridgeConfig();
+      startQQBridge(bridgeConfig);
+      qqBridgeRunning = true;
+    } catch (error: any) {
+      return {
+        success: false,
+        error: `Bot 已启动，但 QQ 桥接初始化失败：${error?.message || '未知错误'}`,
+        status: result.status,
+      };
+    }
+  }
+  return result;
+}
 
 function togglePanel() {
   if (windows.size === 0) return;
@@ -63,9 +253,14 @@ function createWindowForDisplay(display: Electron.Display) {
     }
   });
 
-  const isDev = !app.isPackaged;
-  if (isDev) {
-    win.loadURL('http://localhost:5173');
+  const devServerUrl = process.env.VITE_DEV_SERVER_URL;
+  if (devServerUrl) {
+    const loadDevServer = () => {
+      win.loadURL(devServerUrl).catch(() => {
+        if (!win.isDestroyed()) setTimeout(loadDevServer, 500);
+      });
+    };
+    loadDevServer();
   } else {
     win.loadFile(path.join(__dirname, '../renderer/index.html'));
   }
@@ -75,7 +270,7 @@ function createWindowForDisplay(display: Electron.Display) {
   win.on('closed', () => {
     windows.delete(display.id);
     if (windows.size === 0) {
-      stopSystemMonitor();
+      stopSystemMonitor(true);
     }
   });
 
@@ -97,7 +292,10 @@ function getDisplayLabel(display: Electron.Display, index: number): string {
 }
 
 function buildTrayMenu() {
+  if (!tray) return;
   const displays = screen.getAllDisplays();
+  const runtimeStatus = qqRuntimeManager?.getCachedStatus();
+  const aggregationSnapshot = informationAggregationService?.getSnapshot({ limit: 30 });
 
   const displayMenuItems: Electron.MenuItemConstructorOptions[] = displays.map((display, index) => ({
     label: getDisplayLabel(display, index),
@@ -122,6 +320,49 @@ function buildTrayMenu() {
       click: togglePanel,
     },
     { type: 'separator' },
+    { label: `QQ 模式：${qqModeLabel(runtimeStatus)}`, enabled: false },
+    {
+      label: '切换到个人 QQ',
+      enabled: Boolean(qqRuntimeManager) && !runtimeStatus?.transitioning,
+      click: () => {
+        void switchManagedQQRuntime('personal').then((result) => {
+          if (!result.success && Notification.isSupported()) {
+            new Notification({ title: 'QQ 模式切换', body: result.error || '切换失败' }).show();
+          }
+        });
+      },
+    },
+    {
+      label: '切换到 Bot',
+      enabled: Boolean(qqRuntimeManager) && !runtimeStatus?.transitioning,
+      click: () => {
+        void switchManagedQQRuntime('bot').then((result) => {
+          if (!result.success && Notification.isSupported()) {
+            const body = result.requiresForce
+              ? 'QQ 未能正常退出，请在 QQ 磁贴中确认是否强制切换。'
+              : (result.error || '切换失败');
+            new Notification({ title: 'QQ 模式切换', body }).show();
+          }
+        });
+      },
+    },
+    { type: 'separator' },
+    { label: `群聊聚合：${aggregationModeLabel(aggregationSnapshot)}`, enabled: false },
+    {
+      label: '立即同步关注群',
+      enabled: Boolean(informationAggregationService)
+        && aggregationSnapshot?.state !== 'unconfigured'
+        && aggregationSnapshot?.state !== 'waiting_for_bot'
+        && aggregationSnapshot?.state !== 'syncing',
+      click: () => {
+        void informationAggregationService?.syncNow().then((snapshot) => {
+          if (snapshot.state === 'error' && Notification.isSupported()) {
+            new Notification({ title: '群聊聚合', body: snapshot.message || '同步失败' }).show();
+          }
+        });
+      },
+    },
+    { type: 'separator' },
     { label: '显示器', enabled: false },
     ...displayMenuItems,
     { type: 'separator' },
@@ -131,7 +372,7 @@ function buildTrayMenu() {
     },
   ]);
 
-  tray!.setContextMenu(contextMenu);
+  tray.setContextMenu(contextMenu);
 }
 
 function createTray() {
@@ -143,14 +384,175 @@ function createTray() {
   buildTrayMenu();
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
+  loadedPersonalConfig = loadPersonalConfig(app.getPath('userData'));
+  agendaService = new AgendaService(
+    loadedPersonalConfig.config.agenda,
+    app.getPath('userData'),
+    loadedPersonalConfig.warnings,
+  );
+  qqRuntimeManager = new QQRuntimeManager(
+    loadedPersonalConfig.config.qqRuntime,
+    loadedPersonalConfig.warnings,
+  );
+  informationAggregationService = new InformationAggregationService(
+    loadedPersonalConfig.config.informationAggregation,
+    app.getPath('userData'),
+    fetchAggregationGroupMessages,
+    loadedPersonalConfig.warnings,
+  );
+  informationAggregationService.on('snapshot', (snapshot: AggregationSnapshot) => {
+    broadcastAggregationSnapshot(snapshot);
+    buildTrayMenu();
+  });
+  qqRuntimeManager.on('status', (status: QQRuntimeStatus) => {
+    broadcastQQRuntimeStatus(status);
+    informationAggregationService?.setRuntimeStatus(status);
+    buildTrayMenu();
+  });
+  informationAggregationService.setRuntimeStatus(qqRuntimeManager.getCachedStatus());
+  informationAggregationService.start();
+  qqRuntimeManager.startMonitoring();
+
   registerStorageHandlers();
   registerPluginHandlers();
 
+  ipcMain.handle('agenda:getSnapshot', async (_event, options?: { upcomingCount?: number }) => {
+    if (!agendaService) {
+      return { generatedAt: new Date().toISOString(), next: null, upcoming: [], warnings: ['日程服务未初始化'] };
+    }
+    const requestedCount = isRecord(options) ? Number(options.upcomingCount) : 5;
+    const upcomingCount = Number.isFinite(requestedCount) ? Math.max(1, Math.min(20, requestedCount)) : 5;
+    return agendaService.getSnapshot(new Date(), upcomingCount);
+  });
+
+  ipcMain.handle('qqRuntime:getStatus', async () => {
+    if (!qqRuntimeManager) throw new Error('QQ 运行时未初始化');
+    return qqRuntimeManager.refreshStatus();
+  });
+
+  ipcMain.handle('qqRuntime:switchMode', async (_event, data: unknown) => {
+    if (!isRecord(data) || (data.target !== 'personal' && data.target !== 'bot')) {
+      return invalidQQRuntimeResult('无效的 QQ 模式切换目标');
+    }
+    return switchManagedQQRuntime(data.target, data.force === true);
+  });
+
+  ipcMain.handle('aggregation:getSnapshot', (_event, options?: AggregationSnapshotOptions) => {
+    if (!informationAggregationService) throw new Error('信息聚合服务未初始化');
+    return informationAggregationService.getSnapshot(aggregationOptions(options));
+  });
+
+  ipcMain.handle('aggregation:refresh', async (_event, options?: AggregationSnapshotOptions) => {
+    if (!informationAggregationService) throw new Error('信息聚合服务未初始化');
+    return informationAggregationService.syncNow(aggregationOptions(options));
+  });
+
+  ipcMain.handle('aggregation:setFeedback', (_event, request: AggregationFeedbackRequest) => {
+    if (!informationAggregationService) throw new Error('信息聚合服务未初始化');
+    if (!isRecord(request) || typeof request.topicId !== 'string' || !request.topicId.trim()
+      || !['interested', 'ignored', 'clear'].includes(String(request.feedback))) {
+      throw new Error('无效的聚合反馈请求');
+    }
+    return informationAggregationService.setFeedback({
+      ...aggregationOptions(request),
+      topicId: request.topicId,
+      feedback: request.feedback,
+    });
+  });
+
+  ipcMain.handle('configuration:getSnapshot', async (_event, options?: ConfigurationSnapshotOptions) => {
+    return getConfigurationDiagnostics({ probeRuntime: isRecord(options) && options.probeRuntime === true });
+  });
+
+  ipcMain.handle('configuration:save', async (_event, draft: PersonalConfigDraft): Promise<SavePersonalConfigResult> => {
+    try {
+      const normalized = normalizePersonalConfigDraft(draft);
+      loadedPersonalConfig = savePersonalConfigFile(
+        app.getPath('userData'),
+        normalized,
+        loadedPersonalConfig?.sourcePath,
+      );
+      personalConfigRestartRequired = true;
+      const snapshot = await getConfigurationDiagnostics();
+      return { success: true, snapshot, restartRequired: true };
+    } catch (error: any) {
+      const snapshot = await getConfigurationDiagnostics();
+      return {
+        success: false,
+        error: error?.message || '保存个人配置失败',
+        snapshot,
+        restartRequired: personalConfigRestartRequired,
+      };
+    }
+  });
+
+  ipcMain.handle('configuration:reveal', async () => {
+    try {
+      const sourcePath = loadedPersonalConfig?.sourcePath;
+      if (sourcePath && fs.existsSync(sourcePath)) {
+        shell.showItemInFolder(sourcePath);
+        return { success: true };
+      }
+      const error = await shell.openPath(app.getPath('userData'));
+      return error ? { success: false, error } : { success: true };
+    } catch (error: any) {
+      return { success: false, error: error?.message || '无法打开配置位置' };
+    }
+  });
+
+  ipcMain.handle('aggregationSimulator:getDefaults', () => {
+    return createAggregationSimulationDefaults(loadedPersonalConfig?.config.informationAggregation);
+  });
+
+  ipcMain.handle('aggregationSimulator:run', (_event, request: AggregationSimulationRequest) => {
+    return runAggregationSimulation(request);
+  });
+
+  ipcMain.handle('aggregationSimulator:importSource', async () => {
+    try {
+      const result = await dialog.showOpenDialog({
+        title: '导入群聊模拟数据',
+        filters: [
+          { name: '模拟数据', extensions: ['txt', 'log', 'json'] },
+          { name: '所有文件', extensions: ['*'] },
+        ],
+        properties: ['openFile'],
+      });
+      if (result.canceled || result.filePaths.length === 0) return { success: false, cancelled: true };
+      const filePath = result.filePaths[0];
+      const stat = fs.statSync(filePath);
+      if (stat.size > 1024 * 1024) return { success: false, error: '文件过大，最多允许 1 MB' };
+      return {
+        success: true,
+        sourceName: path.basename(filePath),
+        sourceText: fs.readFileSync(filePath, 'utf8').replace(/^\uFEFF/, ''),
+      };
+    } catch (error: any) {
+      return { success: false, error: error?.message || '导入模拟数据失败' };
+    }
+  });
+
+  ipcMain.handle('aggregationSimulator:export', async (_event, data: AggregationSimulationExport) => {
+    try {
+      const date = new Date().toISOString().slice(0, 10);
+      const result = await dialog.showSaveDialog({
+        title: '导出聚合模拟结果',
+        defaultPath: path.join(app.getPath('documents'), `aggregation-simulation-${date}.json`),
+        filters: [{ name: 'JSON', extensions: ['json'] }],
+      });
+      if (result.canceled || !result.filePath) return { success: false, cancelled: true };
+      fs.writeFileSync(result.filePath, `${JSON.stringify(data, null, 2)}\n`, 'utf8');
+      return { success: true, filePath: result.filePath };
+    } catch (error: any) {
+      return { success: false, error: error?.message || '导出模拟结果失败' };
+    }
+  });
+
   // System monitor: start/stop on demand from renderer
   ipcMain.handle('monitor:start', () => {
-    const win = BrowserWindow.getAllWindows().find(w => !w.isDestroyed());
-    if (win) startSystemMonitor(win, 3000);
+    const hasWindow = BrowserWindow.getAllWindows().some(w => !w.isDestroyed());
+    if (hasWindow) startSystemMonitor(3000);
     return { success: true };
   });
   ipcMain.handle('monitor:stop', () => {
@@ -159,13 +561,15 @@ app.whenReady().then(() => {
   });
 
   // QQ Bridge IPC
-  let qqBridgeRunning = false;
-
-  ipcMain.handle('qq:start', (_event, config: { napcatApiUrl: string }) => {
+  ipcMain.handle('qq:start', async (_event, config: unknown) => {
     try {
-      startQQBridge(config);
+      const requested = isRecord(config) && typeof config.napcatApiUrl === 'string'
+        ? { napcatApiUrl: config.napcatApiUrl }
+        : undefined;
+      const bridgeConfig = await resolveQQBridgeConfig(requested);
+      startQQBridge(bridgeConfig);
       qqBridgeRunning = true;
-      return { success: true };
+      return { success: true, napcatApiUrl: bridgeConfig.napcatApiUrl };
     } catch (e: any) {
       return { success: false, error: e.message };
     }
@@ -182,9 +586,14 @@ app.whenReady().then(() => {
   });
 
   // 发送消息
-  ipcMain.handle('qq:send', async (_event, data: { type: string; id: number; content: string }) => {
+  ipcMain.handle('qq:send', async (_event, data: unknown) => {
     try {
-      const result = await sendMessage(data.type as 'group' | 'private', data.id, data.content);
+      if (!isRecord(data) || (data.type !== 'group' && data.type !== 'private')
+        || !Number.isSafeInteger(Number(data.id)) || Number(data.id) <= 0
+        || typeof data.content !== 'string' || !data.content.trim() || data.content.length > 10000) {
+        return { status: 'failed', error: '无效的 QQ 消息参数' };
+      }
+      const result = await sendMessage(data.type, Number(data.id), data.content);
       return result;
     } catch (e: any) {
       return { status: 'failed', error: e.message };
@@ -425,22 +834,22 @@ app.whenReady().then(() => {
   });
 
   // ===== 任务计划 =====
-  ipcMain.handle('task:startScheduler', (_event, tasks: any[]) => {
+  ipcMain.handle('task:startScheduler', (_event, data: { ownerId: string; tasks: any[] }) => {
     try {
-      startScheduler(tasks);
+      startScheduler(data.ownerId, data.tasks);
       return { success: true };
     } catch (e: any) {
       return { success: false, error: e.message };
     }
   });
 
-  ipcMain.handle('task:stopScheduler', () => {
-    stopScheduler();
+  ipcMain.handle('task:stopScheduler', (_event, ownerId: string) => {
+    stopScheduler(ownerId);
     return { success: true };
   });
 
-  ipcMain.handle('task:updateTasks', (_event, tasks: any[]) => {
-    updateSchedulerTasks(tasks);
+  ipcMain.handle('task:updateTasks', (_event, data: { ownerId: string; tasks: any[] }) => {
+    updateSchedulerTasks(data.ownerId, data.tasks);
     return { success: true };
   });
 
@@ -484,16 +893,30 @@ app.whenReady().then(() => {
   // ===== 系统通知 =====
   ipcMain.handle('notification:show', (_event, data: { title: string; body: string }) => {
     try {
-      if (Notification.isSupported()) {
-        const notification = new Notification({
-          title: data.title,
-          body: data.body,
-          silent: false,
-        });
-        notification.show();
-        return { success: true };
+      if (!Notification.isSupported()) {
+        return { success: false, error: 'Notifications not supported' };
       }
-      return { success: false, error: 'Notifications not supported' };
+
+      const key = `${data.title}\n${data.body}`;
+      const now = Date.now();
+      const lastShownAt = recentNotifications.get(key) || 0;
+      if (now - lastShownAt < 5000) {
+        return { success: true, deduplicated: true };
+      }
+      recentNotifications.set(key, now);
+      if (recentNotifications.size > 100) {
+        for (const [notificationKey, shownAt] of recentNotifications) {
+          if (now - shownAt > 60000) recentNotifications.delete(notificationKey);
+        }
+      }
+
+      const notification = new Notification({
+        title: data.title,
+        body: data.body,
+        silent: false,
+      });
+      notification.show();
+      return { success: true };
     } catch (e: any) {
       return { success: false, error: e.message };
     }
@@ -513,9 +936,14 @@ app.whenReady().then(() => {
   });
 
   // 获取消息（轮询 NapCat API）
-  ipcMain.handle('qq:getMessages', async (_event, data: { type: string; id: number; count: number }) => {
+  ipcMain.handle('qq:getMessages', async (_event, data: unknown) => {
     try {
-      const messages = await pollMessages(data.type as 'group' | 'private', data.id, data.count);
+      if (!isRecord(data) || (data.type !== 'group' && data.type !== 'private')
+        || !Number.isSafeInteger(Number(data.id)) || Number(data.id) <= 0) {
+        return { messages: [], error: '无效的 QQ 消息查询参数' };
+      }
+      const count = Math.max(1, Math.min(200, Math.trunc(Number(data.count) || 20)));
+      const messages = await pollMessages(data.type, Number(data.id), count);
       return { messages };
     } catch (e: any) {
       return { messages: [], error: e.message };
@@ -543,12 +971,14 @@ app.whenReady().then(() => {
 
 app.on('will-quit', () => {
   globalShortcut.unregisterAll();
+  informationAggregationService?.stop();
+  qqRuntimeManager?.stopMonitoring();
+  stopQQBridge();
 });
 
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') {
-    app.quit();
-  }
+  // 桌面助手需要在没有面板窗口时继续驻留：托盘仍可恢复显示器窗口，
+  // QQ 运行态监控与模式切换也应继续工作。真正退出只走托盘“退出”。
 });
 
 app.on('activate', () => {

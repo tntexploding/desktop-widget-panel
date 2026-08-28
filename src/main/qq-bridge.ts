@@ -1,9 +1,14 @@
 import { BrowserWindow } from 'electron';
 import * as http from 'http';
+import * as fs from 'fs';
+import * as path from 'path';
+import { normalizeLoopbackHost, normalizeLoopbackHttpUrl } from './local-endpoint';
 
 // ===== 配置 =====
 export interface QQBridgeConfig {
-  napcatApiUrl: string;    // NapCat HTTP Server 地址，如 http://127.0.0.1:5800
+  napcatApiUrl: string;    // NapCat HTTP Server 地址，由本地配置自动发现或由磁贴显式填写
+  accessToken?: string;
+  checkpointPath?: string;
 }
 
 // ===== 消息结构 =====
@@ -22,15 +27,67 @@ let currentConfig: QQBridgeConfig | null = null;
 
 // 已知的最新消息 ID（用于去重）
 const lastMessageIds: Map<string, number> = new Map();
+let loadedCheckpointPath: string | null = null;
+let checkpointSaveTimer: NodeJS.Timeout | undefined;
+const MAX_API_RESPONSE_BYTES = 5 * 1024 * 1024;
+const API_TIMEOUT_MS = 5000;
+
+function loadCheckpoints(filePath?: string) {
+  if (!filePath || loadedCheckpointPath === filePath) return;
+  loadedCheckpointPath = filePath;
+  try {
+    if (!fs.existsSync(filePath)) return;
+    const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    for (const [key, value] of Object.entries(parsed)) {
+      const messageId = Number(value);
+      if (Number.isFinite(messageId) && messageId > 0) lastMessageIds.set(key, messageId);
+    }
+  } catch (error: any) {
+    console.warn('[QQ Bridge] failed to load checkpoints:', error.message);
+  }
+}
+
+function persistCheckpoints() {
+  const filePath = currentConfig?.checkpointPath || loadedCheckpointPath;
+  if (!filePath) return;
+  try {
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
+    fs.writeFileSync(filePath, JSON.stringify(Object.fromEntries(lastMessageIds), null, 2), 'utf8');
+  } catch (error: any) {
+    console.warn('[QQ Bridge] failed to persist checkpoints:', error.message);
+  }
+}
+
+function scheduleCheckpointSave() {
+  if (checkpointSaveTimer) clearTimeout(checkpointSaveTimer);
+  checkpointSaveTimer = setTimeout(() => {
+    checkpointSaveTimer = undefined;
+    persistCheckpoints();
+  }, 250);
+}
 
 export function startQQBridge(config: QQBridgeConfig) {
-  currentConfig = config;
-  console.log(`[QQ Bridge] NapCat URL: ${config.napcatApiUrl}`);
+  const napcatApiUrl = normalizeLoopbackHttpUrl(config.napcatApiUrl);
+  if (!napcatApiUrl) throw new Error('NapCat 地址必须是本机 HTTP 回环地址');
+  const normalizedConfig = { ...config, napcatApiUrl };
+  const unchanged = currentConfig?.napcatApiUrl === normalizedConfig.napcatApiUrl
+    && currentConfig?.accessToken === config.accessToken
+    && currentConfig?.checkpointPath === config.checkpointPath;
+  if (currentConfig?.checkpointPath !== normalizedConfig.checkpointPath) {
+    persistCheckpoints();
+    lastMessageIds.clear();
+    loadedCheckpointPath = null;
+  }
+  currentConfig = normalizedConfig;
+  loadCheckpoints(normalizedConfig.checkpointPath);
+  if (!unchanged) console.log(`[QQ Bridge] NapCat URL: ${normalizedConfig.napcatApiUrl}`);
 }
 
 export function stopQQBridge() {
+  if (checkpointSaveTimer) clearTimeout(checkpointSaveTimer);
+  checkpointSaveTimer = undefined;
+  persistCheckpoints();
   currentConfig = null;
-  lastMessageIds.clear();
   console.log('[QQ Bridge] stopped');
 }
 
@@ -38,26 +95,40 @@ export function stopQQBridge() {
 function callNapCatAPI(endpoint: string, payload?: any): Promise<any> {
   if (!currentConfig) return Promise.reject(new Error('QQ Bridge 未配置'));
 
-  const url = `${currentConfig.napcatApiUrl}${endpoint}`;
-  const urlObj = new URL(url);
+  const urlObj = new URL(endpoint, `${currentConfig.napcatApiUrl}/`);
   const isPost = payload !== undefined;
   const postData = isPost ? JSON.stringify(payload) : '';
 
   return new Promise((resolve, reject) => {
+    const headers: http.OutgoingHttpHeaders = {};
+    if (isPost) {
+      headers['Content-Type'] = 'application/json';
+      headers['Content-Length'] = Buffer.byteLength(postData);
+    }
+    if (currentConfig?.accessToken) {
+      headers.Authorization = `Bearer ${currentConfig.accessToken}`;
+    }
+
     const options: http.RequestOptions = {
-      hostname: urlObj.hostname,
+      hostname: normalizeLoopbackHost(urlObj.hostname) || '127.0.0.1',
       port: urlObj.port,
       path: urlObj.pathname + urlObj.search,
       method: isPost ? 'POST' : 'GET',
-      headers: isPost ? {
-        'Content-Type': 'application/json',
-        'Content-Length': Buffer.byteLength(postData),
-      } : {},
+      headers,
+      timeout: API_TIMEOUT_MS,
     };
 
     const req = http.request(options, (res) => {
       let data = '';
-      res.on('data', (chunk) => { data += chunk; });
+      let receivedBytes = 0;
+      res.on('data', (chunk: Buffer) => {
+        receivedBytes += chunk.length;
+        if (receivedBytes > MAX_API_RESPONSE_BYTES) {
+          req.destroy(new Error('NapCat 响应超过 5 MB 限制'));
+          return;
+        }
+        data += chunk.toString('utf8');
+      });
       res.on('end', () => {
         try {
           const parsed = JSON.parse(data);
@@ -72,6 +143,7 @@ function callNapCatAPI(endpoint: string, payload?: any): Promise<any> {
       console.error(`[QQ Bridge] API error ${endpoint}:`, e.message);
       reject(e);
     });
+    req.on('timeout', () => req.destroy(new Error('NapCat 请求超时')));
 
     if (isPost) req.write(postData);
     req.end();
@@ -106,29 +178,32 @@ function parseMessageSegments(message: any): MessageSegment[] {
   });
 }
 
-// 获取群聊历史消息
+// 获取群聊历史消息。严格版本供后台聚合使用，调用失败时保留错误语义。
+export async function fetchGroupMessagesStrict(groupId: number, count: number): Promise<QQMessage[]> {
+  const safeCount = Math.max(1, Math.min(200, Math.trunc(Number(count) || 20)));
+  const result = await callNapCatAPI('/get_group_msg_history', {
+    group_id: groupId,
+    count: safeCount,
+  });
+  const successful = result.status === 'ok' || result.retcode === 0;
+  if (!successful || !Array.isArray(result.data?.messages)) {
+    throw new Error(result.message || result.wording || `NapCat 返回异常状态：${result.status || 'unknown'}`);
+  }
+  return result.data.messages.map((msg: any) => ({
+    messageId: msg.message_id || 0,
+    time: msg.time || Math.floor(Date.now() / 1000),
+    senderId: msg.sender?.user_id || msg.user_id || 0,
+    senderName: msg.sender?.card || msg.sender?.nickname || String(msg.sender?.user_id || ''),
+    senderAvatar: `https://q1.qlogo.cn/g?b=qq&nk=${msg.sender?.user_id || 0}&s=100`,
+    content: parseMessageSegments(msg.message),
+    messageType: 'group' as const,
+    groupId,
+  })).slice(-safeCount);
+}
+
 export async function getGroupMessages(groupId: number, count: number): Promise<QQMessage[]> {
   try {
-    // 先尝试 get_group_msg_history
-    const result = await callNapCatAPI('/get_group_msg_history', {
-      group_id: groupId,
-      count: count,
-    });
-
-    if (result.status === 'ok' && result.data?.messages) {
-      return result.data.messages.map((msg: any) => ({
-        messageId: msg.message_id || 0,
-        time: msg.time || Math.floor(Date.now() / 1000),
-        senderId: msg.sender?.user_id || msg.user_id || 0,
-        senderName: msg.sender?.card || msg.sender?.nickname || String(msg.sender?.user_id || ''),
-        senderAvatar: `https://q1.qlogo.cn/g?b=qq&nk=${msg.sender?.user_id || 0}&s=100`,
-        content: parseMessageSegments(msg.message),
-        messageType: 'group' as const,
-        groupId,
-      })).slice(-count);
-    }
-
-    return [];
+    return await fetchGroupMessagesStrict(groupId, count);
   } catch (e) {
     console.error('[QQ Bridge] get group messages error:', e);
     return [];
@@ -138,9 +213,10 @@ export async function getGroupMessages(groupId: number, count: number): Promise<
 // 获取私聊历史消息
 export async function getPrivateMessages(userId: number, count: number): Promise<QQMessage[]> {
   try {
+    const safeCount = Math.max(1, Math.min(200, Math.trunc(Number(count) || 20)));
     const result = await callNapCatAPI('/get_friend_msg_history', {
       user_id: userId,
-      count: count,
+      count: safeCount,
     });
 
     if (result.status === 'ok' && result.data?.messages) {
@@ -152,7 +228,7 @@ export async function getPrivateMessages(userId: number, count: number): Promise
         senderAvatar: `https://q1.qlogo.cn/g?b=qq&nk=${msg.sender?.user_id || 0}&s=100`,
         content: parseMessageSegments(msg.message),
         messageType: 'private' as const,
-      })).slice(-count);
+      })).slice(-safeCount);
     }
 
     return [];
@@ -207,6 +283,7 @@ export async function pollMessages(type: 'group' | 'private', targetId: number, 
   const newMessages = messages.filter(m => m.messageId > lastId);
   if (newMessages.length > 0) {
     lastMessageIds.set(key, Math.max(...newMessages.map(m => m.messageId)));
+    scheduleCheckpointSave();
 
     // 广播新消息给所有窗口
     for (const win of BrowserWindow.getAllWindows()) {

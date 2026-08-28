@@ -105,6 +105,7 @@
   justify-content: center;
   overflow: hidden;
   min-height: 0;
+  container-type: inline-size;
 }
 
 /* 防止输入框内的鼠标操作触发磁贴拖拽 */

@@ -1,0 +1,336 @@
+.aggregation-widget {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  gap: 8px;
+  color: #bdd5e3;
+  overflow: hidden;
+}
+
+.aggregation-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  padding-bottom: 6px;
+  border-bottom: 1px solid rgba(0, 150, 255, 0.12);
+  font-size: 10px;
+}
+
+.aggregation-state {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: #87b6ce;
+  white-space: nowrap;
+}
+
+.aggregation-state strong {
+  color: #6fd3a5;
+  font-size: 9px;
+}
+
+.aggregation-state-dot {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 auto;
+  border: 1px solid #59778a;
+  background: #304753;
+}
+
+.aggregation-state-dot.state-ready {
+  border-color: #72c59d;
+  background: #4b9e77;
+}
+
+.aggregation-state-dot.state-syncing {
+  border-color: #84c7e7;
+  background: #418caf;
+  animation: aggregation-pulse 1s ease-in-out infinite;
+}
+
+.aggregation-state-dot.state-error {
+  border-color: #e0a15b;
+  background: #bd6f3b;
+}
+
+.aggregation-sync-time {
+  min-width: 0;
+  margin-left: auto;
+  overflow: hidden;
+  color: #4f7990;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.aggregation-toolbar-button {
+  flex: 0 0 auto;
+  padding: 3px 7px;
+  border: 1px solid rgba(0, 165, 230, 0.28);
+  background: rgba(0, 74, 114, 0.24);
+  color: #8ed5f4;
+  font: inherit;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.aggregation-toolbar-button:disabled {
+  cursor: default;
+  opacity: 0.42;
+}
+
+.aggregation-toolbar-button:focus-visible,
+.aggregation-feedback button:focus-visible {
+  outline: 2px solid #8ed5f4;
+  outline-offset: 2px;
+}
+
+.aggregation-notice {
+  flex-shrink: 0;
+  padding: 5px 7px;
+  border-left: 2px solid rgba(190, 145, 73, 0.7);
+  background: rgba(93, 62, 22, 0.18);
+  color: #c9a66a;
+  font-size: 9px;
+  line-height: 1.4;
+}
+
+.aggregation-notice.is-error {
+  border-left-color: rgba(211, 105, 83, 0.8);
+  background: rgba(105, 35, 27, 0.2);
+  color: #d99a89;
+}
+
+.aggregation-topic-list {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  gap: 6px;
+  padding-right: 2px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(0, 137, 201, 0.32) transparent;
+}
+
+.aggregation-topic {
+  flex: 0 0 auto;
+  padding: 8px 9px;
+  border-left: 2px solid rgba(66, 144, 181, 0.55);
+  background: rgba(0, 39, 64, 0.28);
+}
+
+.aggregation-topic.level-high {
+  border-left-color: var(--w-accent, #00b4ff);
+  background: rgba(0, 73, 105, 0.3);
+}
+
+.aggregation-topic.is-ignored {
+  opacity: 0.58;
+}
+
+.aggregation-topic-header,
+.aggregation-topic-footer,
+.aggregation-topic-heading,
+.aggregation-topic-meta,
+.aggregation-feedback,
+.aggregation-keywords {
+  display: flex;
+  align-items: center;
+}
+
+.aggregation-topic-header,
+.aggregation-topic-footer {
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.aggregation-topic-heading {
+  min-width: 0;
+  gap: 7px;
+}
+
+.aggregation-score {
+  min-width: 24px;
+  padding: 2px 3px;
+  border: 1px solid rgba(0, 180, 255, 0.26);
+  color: #79c8e8;
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.aggregation-topic h3 {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: #d5eaf5;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.aggregation-interest-label {
+  flex: 0 0 auto;
+  color: #6b98ad;
+  font-size: 9px;
+}
+
+.aggregation-topic-meta {
+  gap: 8px;
+  margin-top: 5px;
+  color: #547f95;
+  font-size: 9px;
+}
+
+.aggregation-source-names {
+  min-width: 0;
+  margin-left: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.aggregation-summary {
+  display: grid;
+  gap: 3px;
+  margin: 7px 0;
+  padding: 0;
+  color: #91afbf;
+  font-size: 10px;
+  line-height: 1.4;
+  list-style: none;
+}
+
+.aggregation-summary li {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.aggregation-summary li::before {
+  content: '›';
+  margin-right: 5px;
+  color: #4e91b0;
+}
+
+.aggregation-keywords {
+  min-width: 0;
+  gap: 4px;
+  overflow: hidden;
+}
+
+.aggregation-keywords span {
+  padding: 1px 4px;
+  background: rgba(0, 104, 150, 0.15);
+  color: #568ba4;
+  font-size: 8px;
+  white-space: nowrap;
+}
+
+.aggregation-feedback {
+  flex: 0 0 auto;
+  gap: 4px;
+}
+
+.aggregation-feedback button {
+  padding: 2px 5px;
+  border: 1px solid rgba(0, 145, 205, 0.2);
+  background: transparent;
+  color: #628da2;
+  font: inherit;
+  font-size: 9px;
+  cursor: pointer;
+}
+
+.aggregation-feedback button[aria-pressed="true"] {
+  border-color: rgba(94, 197, 153, 0.42);
+  background: rgba(42, 119, 87, 0.22);
+  color: #86d4b1;
+}
+
+.aggregation-feedback button:disabled {
+  cursor: wait;
+  opacity: 0.45;
+}
+
+.aggregation-empty {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+  color: #54798d;
+  text-align: center;
+}
+
+.aggregation-empty strong {
+  color: #9dbdcc;
+  font-size: 12px;
+}
+
+.aggregation-empty span {
+  max-width: 28rem;
+  font-size: 9px;
+  line-height: 1.5;
+}
+
+.aggregation-footer-status {
+  flex: 0 0 auto;
+  color: #426c82;
+  font-size: 8px;
+  text-align: right;
+}
+
+.aggregation-loading {
+  justify-content: center;
+}
+
+.aggregation-skeleton {
+  width: 100%;
+  height: 58px;
+  background: rgba(70, 121, 148, 0.14);
+  animation: aggregation-pulse 1.4s ease-in-out infinite;
+}
+
+.aggregation-skeleton.short {
+  width: 42%;
+  height: 9px;
+}
+
+@keyframes aggregation-pulse {
+  0%, 100% { opacity: 0.45; }
+  50% { opacity: 1; }
+}
+
+@container (max-width: 420px) {
+  .aggregation-sync-time,
+  .aggregation-keywords span:nth-child(n+3),
+  .aggregation-summary li:nth-child(n+3) {
+    display: none;
+  }
+
+  .aggregation-topic {
+    padding: 6px 7px;
+  }
+
+  .aggregation-topic-meta {
+    gap: 5px;
+  }
+
+  .aggregation-source-names {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .aggregation-state-dot,
+  .aggregation-skeleton {
+    animation: none;
+  }
+}

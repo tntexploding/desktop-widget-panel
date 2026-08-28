@@ -9,17 +9,36 @@
 [![React](https://img.shields.io/badge/React-18-61DAFB.svg)](https://reactjs.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6.svg)](https://www.typescriptlang.org/)
 
-Windows 桌面磁贴面板程序，基于 Electron + React + TypeScript 构建。支持可拖拽调整的磁贴网格布局、多种内置组件、任务自动化、跨磁贴联动，以及插件扩展系统。
+Windows 桌面磁贴控制台，基于 Electron + React + TypeScript 构建。面板以透明无边框窗口覆盖桌面，在 24 列网格中承载可拖拽、缩放和持久化的磁贴。项目已经包含系统监控、通用 API 展示、QQ 消息、日程、快捷启动、任务自动化和本地插件扩展能力。
 
 ## 功能特性
 
-- 24 列网格布局，磁贴可自由拖拽和调整大小
-- 多显示器支持，系统托盘管理
-- 全局快捷键 `Ctrl+Shift+D` 切换面板置顶，面板边缘可通过鼠标拖动以控制大小
-- 7 种内置磁贴 + 插件扩展系统
-- 右键菜单配置每个磁贴的样式和功能
-- 全局面板设置（背景模式、网格样式、背景图片）
-- 数据自动持久化到本地 JSON 文件
+- 24 列正方形网格布局，磁贴可自由拖拽并通过右下角调整大小
+- 多显示器支持：每个启用的显示器对应一个独立面板窗口
+- 系统托盘管理：选择显示器、切换置顶状态、退出应用
+- 全局快捷键 `Ctrl+Shift+D` 切换所有面板的置顶状态
+- 11 种内置磁贴和本地插件扩展系统
+- 磁贴右键设置：标题、类型专属配置、背景、边框、透明度和发光效果
+- 面板空白处右键设置：网格背景、图片背景和图片模式下的默认磁贴透明度
+- 布局、磁贴配置、面板设置和任务日志持久化到本地文件
+
+## 内置磁贴
+
+| 磁贴 | 说明 |
+|------|------|
+| 时钟 | 实时时钟，支持 12/24 小时制、日期和秒数显示 |
+| 系统监控 | CPU/内存环形图、进程占用图例、网络上传和下载速率 |
+| API 数据 | 拉取 JSON 接口，支持 GET/POST、自定义请求头、请求体、嵌套路径和字段别名 |
+| QQ 消息 | 通过 NapCat HTTP API 收发群聊或私聊消息，支持文本、图片、表情、@ 和回复片段 |
+| 日程表 | 日程增删改、重复规则、提醒、ICS 导入导出和系统通知 |
+| 快捷启动 | 启动程序、快捷方式和 URL，支持自动提取 exe/lnk 图标及自定义图标 |
+| 任务计划 | 定时执行文件、URL、命令或 QQ 消息，支持日志、通知以及跨磁贴联动 |
+| 下一项 | 合并学校课表与手动日程，显示最近安排、倒计时、地点和后续事项 |
+| 群聊聚合 | 后台采集指定 QQ 群，按主题聚类、兴趣排序，并通过关注/忽略反馈学习偏好 |
+| 配置诊断 | 结构化编辑个人配置，检查课表、QQ 路径、聚合规则、隐私与存储；深度检查只访问 localhost，不操作进程 |
+| 聚合实验室 | 粘贴或导入模拟群聊，使用生产聚合引擎查看聚类边界、逐项评分和可逆兴趣学习，全程不连接 QQ |
+
+QQ 图片消息可以打开内置图片查看器，进行缩放、平移、复制、保存以及保存后打开所在文件夹。
 
 ## 安装与运行
 
@@ -27,194 +46,222 @@ Windows 桌面磁贴面板程序，基于 Electron + React + TypeScript 构建�
 # 安装依赖
 npm install
 
-# 开发模式（Vite + Electron 并行），运行后直接启动程序
+# 开发模式：并行启动 Vite 和 Electron
 npm run dev
 
-# 或单独启动vite，便于构建测试
-npx vite
-
-# 构建主进程
+# 构建 Electron 主进程、preload 和 React 渲染进程
 npm run build
 
-# 启动应用
+# 检查 React 渲染进程类型
+npx tsc -p tsconfig.json --noEmit
+
+# 启动已构建的应用
 npm start
 ```
 
+`scripts/dev-electron.js` 会先编译主进程，再启动 Electron，并通过环境变量让窗口加载 `http://localhost:5173`。执行 `npm run build` 后，`npm start` 会直接加载 `dist/renderer` 中的生产构建。当前仓库尚未提供安装包生成脚本。
+
+在 Windows PowerShell 执行策略阻止 `npm.ps1` 时，可将命令写为 `npm.cmd` 和 `npx.cmd`。
+
+## 使用方式
+
+1. 启动应用后，主显示器默认创建一个面板窗口。
+2. 点击右下角 `+` 添加磁贴。
+3. 拖动磁贴标题栏移动位置，拖动右下角调整大小。
+4. 右键磁贴配置内容和样式；右键面板空白处配置全局背景。
+5. 通过系统托盘选择其他显示器，或使用 `Ctrl+Shift+D` 切换置顶状态。
+
+个人课表路径、节次和 QQ/AstrBot/NapCat 安装路径通过本地配置提供。可以复制 `config/personal.example.json` 为 `config/personal.local.json` 后填写，也可以在“配置诊断”磁贴中结构化编辑；本地文件已被 Git 忽略。QQ 磁贴中的 NapCat 地址留空时，会自动读取当前快速登录账号对应的 OneBot HTTP 配置和令牌。
+
+暂不接入真实 QQ 时，可先添加“聚合实验室”，使用内置样例或自己的脱敏聊天文本调试群优先级、关键词、主题时间窗和兴趣反馈。实验室固定使用本地生产聚合引擎，不发起 QQ 或网络请求。
+
+QQ 磁贴和系统托盘都提供“个人 / Bot”切换。切换优先请求目标程序正常退出；若失败，只会在磁贴中明确确认后按已配置安装目录结束对应进程。Bot 启动失败时默认回退到个人 QQ。详见[个人助理配置与运行指南](docs/个人助理配置与运行指南.md)。
+
 ## 项目结构
 
-```
+```text
 desktop-widget-panel/
-├── package.json                     # 项目配置与依赖
+├── package.json                     # 依赖与 npm 脚本
 ├── tsconfig.json                    # 渲染进程 TypeScript 配置
-├── tsconfig.main.json               # 主进程 TypeScript 配置
-├── vite.config.ts                   # Vite 构建配置
-├── index.html                       # 渲染进程入口 HTML
-├── LICENSE                          # MIT 开源许可证
+├── tsconfig.main.json               # 主进程和 preload TypeScript 配置
+├── vite.config.mjs                  # Vite 渲染进程 ESM 构建配置
+├── index.html                       # 渲染进程 HTML 入口
+├── assets/
+│   └── icon.png                     # 应用与托盘图标
+├── config/
+│   └── personal.example.json        # 不含个人路径与密钥的配置模板
 │
 ├── src/
 │   ├── shared/
-│   │   └── types.ts                 # 共享类型定义
-│   │
-│   ├── main/                        # Electron 主进程
-│   │   ├── index.ts                 # 应用入口与 IPC 注册
-│   │   ├── storage.ts               # 数据持久化
-│   │   ├── system-monitor.ts        # 系统资源监控
-│   │   ├── qq-bridge.ts             # QQ 消息桥接
-│   │   ├── task-scheduler.ts        # 任务调度引擎
-│   │   └── plugin-loader.ts         # 插件加载器
-│   │
+│   │   └── types.ts                 # IPC、磁贴和面板共享类型
+│   ├── main/
+│   │   ├── index.ts                 # Electron 生命周期、窗口、托盘和 IPC
+│   │   ├── storage.ts               # 布局、磁贴和面板设置持久化
+│   │   ├── system-monitor.ts        # 系统资源采集与广播
+│   │   ├── qq-bridge.ts             # NapCat HTTP API 桥接
+│   │   ├── qq-runtime-manager.ts     # 个人 QQ / Bot 安全切换与健康检查
+│   │   ├── agenda-service.ts         # 课表解析、手动日程合并与下一项计算
+│   │   ├── aggregation-engine.ts      # 群消息标准化、主题聚类与兴趣评分
+│   │   ├── aggregation-simulator.ts   # 本地模拟数据解析、评分轨迹与反馈沙盒
+│   │   ├── config-diagnostics.ts      # 配置草稿、只读检查与安全边界
+│   │   ├── information-aggregation-service.ts # 采集、去重、持久化和反馈
+│   │   ├── personal-config.ts        # 个人配置加载、路径解析与校验
+│   │   ├── task-scheduler.ts        # 任务执行、调度、日志和通知
+│   │   └── plugin-loader.ts         # 用户插件文件扫描与读取
 │   ├── preload/
 │   │   └── index.ts                 # contextBridge API 暴露
-│   │
-│   └── renderer/                    # React 渲染进程
+│   └── renderer/
 │       ├── main.tsx                 # React 入口
-│       ├── App.tsx                  # 核心容器与布局管理
-│       ├── App.css                  # 全局样式
-│       ├── plugin-runtime.ts        # 插件沙箱运行时
-│       │
-│       ├── components/              # 通用 UI 组件
-│       │   ├── WidgetContainer.tsx   # 磁贴外壳容器
-│       │   ├── WidgetContainer.css
-│       │   ├── ContextMenu.tsx      # 右键菜单与表单控件
-│       │   ├── ContextMenu.css
-│       │   ├── PanelSettingsMenu.tsx # 全局面板设置
-│       │   ├── ImageViewer.tsx       # 图片查看器
-│       │   └── ImageViewer.css
-│       │
-│       └── widgets/                 # 磁贴组件
-│           ├── index.ts             # 注册表与插件注册
-│           ├── CommonSettingsPanel.tsx # 通用样式设置面板
-│           ├── ClockWidget.tsx       # 时钟
-│           ├── ClockSettingsPanel.tsx
-│           ├── SystemWidget.tsx      # 系统监控
-│           ├── SystemSettingsPanel.tsx
-│           ├── ApiWidget.tsx         # API 数据
-│           ├── ApiSettingsPanel.tsx
-│           ├── QQWidget.tsx          # QQ 消息
-│           ├── QQWidget.css
-│           ├── QQSettingsPanel.tsx
-│           ├── CalendarWidget.tsx    # 日程表
-│           ├── CalendarWidget.css
-│           ├── CalendarSettingsPanel.tsx
-│           ├── LauncherWidget.tsx    # 快捷启动
-│           ├── LauncherWidget.css
-│           ├── LauncherSettingsPanel.tsx
-│           ├── TaskSchedulerWidget.tsx # 任务计划
-│           ├── TaskSchedulerWidget.css
-│           └── TaskSchedulerSettingsPanel.tsx
+│       ├── App.tsx                  # 网格布局、磁贴管理和跨磁贴通信
+│       ├── plugin-runtime.ts        # 本地插件动态执行与注册
+│       ├── components/
+│       │   ├── WidgetContainer.tsx  # 磁贴外壳和通用右键设置
+│       │   ├── ContextMenu.tsx      # 右键菜单和通用表单控件
+│       │   ├── PanelSettingsMenu.tsx # 面板背景设置
+│       │   └── ImageViewer.tsx      # QQ 图片查看器
+│       └── widgets/
+│           ├── index.ts             # 内置磁贴与插件注册表
+│           ├── ClockWidget.tsx
+│           ├── SystemWidget.tsx
+│           ├── ApiWidget.tsx
+│           ├── QQWidget.tsx
+│           ├── CalendarWidget.tsx
+│           ├── AgendaWidget.tsx
+│           ├── InformationAggregationWidget.tsx
+│           ├── ConfigurationCenterWidget.tsx
+│           ├── AggregationLabWidget.tsx
+│           ├── LauncherWidget.tsx
+│           └── TaskSchedulerWidget.tsx
 │
 ├── examples/
-│   ├── api-server.js                # 示例 API 服务器
-│   └── plugins/                     # 示例插件
-│       ├── hello-world/             # 最简示例插件
-│       └── countdown/               # 倒计时插件
-│
+│   ├── api-server.js                # API 磁贴本地示例服务
+│   └── plugins/
+│       ├── hello-world/             # 最简插件和设置面板示例
+│       └── countdown/               # 倒计时插件示例
 ├── docs/
 │   ├── API磁贴使用指南.md
 │   └── 插件开发指南.md
-│
 └── scripts/
-    └── dev-electron.js              # 开发启动脚本
+    ├── dev-electron.js              # 开发环境 Electron 启动脚本
+    └── read-legacy-xls.ps1          # 只读解析旧版 .xls 课表
 ```
 
 ## 运行时数据
 
 应用数据存储在 `%APPDATA%/desktop-widget-panel/panel-data/`：
 
-```
+```text
 panel-data/
-├── layout.json              # 磁贴布局（位置与大小）
-├── panel-settings.json      # 全局面板设置
-├── widgets/                 # 磁贴实例配置
+├── layout.json              # 磁贴引用、位置和大小
+├── panel-settings.json      # 全局面板背景设置
+├── qq-checkpoints.json      # QQ 消息增量读取位置
+├── information-aggregation/ # 群消息、游标与本地兴趣反馈
+│   └── state.json
+├── widgets/                 # 每个磁贴独立保存的配置
 │   ├── clock-1.json
 │   ├── system-1.json
 │   └── ...
 ├── tasks/
-│   └── task-log.jsonl       # 任务执行日志
-└── plugins/                 # 用户安装的插件
+│   └── task-log.jsonl       # 任务执行日志，定期截断至最近 500 条
+└── plugins/                 # 用户安装的本地插件
     └── my-plugin/
         ├── manifest.json
         ├── widget.js
-        └── ...
+        ├── settings.js
+        └── widget.css
 ```
 
-## 内置磁贴
-
-| 磁贴 | 说明 |
-|------|------|
-| 时钟 | 实时时钟，支持 12/24 小时制、日期显示 |
-| 系统监控 | CPU/内存环形图、进程占用图例、网络流量 |
-| API 数据 | 通用 HTTP API 数据展示，支持 GET/POST、嵌套路径提取、字段别名 |
-| QQ 消息 | 通过 NapCat API 收发 QQ 群聊/私聊消息，支持图片、表情、@等消息类型 |
-| 日程表 | 日程管理，支持重复事件、ICS 导入导出、系统通知提醒 |
-| 快捷启动 | 可配置的程序/URL 快捷方式网格，自动提取 exe/lnk 图标 |
-| 任务计划 | 定时自动执行任务，支持 QQ/自定义 API 通知，可联动日程和快捷启动 |
-
-## 插件系统
-
-在 `panel-data/plugins/` 目录下创建插件文件夹，包含 `manifest.json` + `widget.js` 即可扩展自定义磁贴。
-
-详见 [插件开发指南](docs/插件开发指南.md)。
-
-示例插件位于 `examples/plugins/`，可直接复制到插件目录使用。
+首次运行时会创建时钟、系统监控和 API 数据三个默认磁贴。布局变化和磁贴配置变化经过约 1 秒防抖后写入 JSON；面板背景设置立即写入文件。
 
 ## 架构概览
 
-```
-┌─────────────────────────────────────────────────┐
-│                  Electron Main                  │
-│  index.ts ─ storage.ts ─ system-monitor.ts      │
-│  qq-bridge.ts ─ task-scheduler.ts               │
-│  plugin-loader.ts                               │
-└──────────────────┬──────────────────────────────┘
-                   │ IPC (contextBridge)
-┌──────────────────┴──────────────────────────────┐
-│                 React Renderer                  │
-│  App.tsx (网格布局 + 磁贴管理 + 跨磁贴通信)        │
-│  ├── WidgetContainer (磁贴外壳 + 右键菜单)        │
-│  ├── 内置磁贴 (Clock/System/API/QQ/Calendar/...) │
-│  ├── plugin-runtime.ts (插件沙箱加载)            │
-│  └── 插件磁贴 (动态注册)                         │
-└─────────────────────────────────────────────────┘
+```text
+┌──────────────────────────────────────────────────────┐
+│                    Electron Main                     │
+│  窗口 / 托盘 / IPC                                   │
+│  storage · system-monitor · agenda-service           │
+│  qq-runtime-manager · qq-bridge · aggregation        │
+│  task-scheduler · plugin-loader                      │
+└───────────────────────┬──────────────────────────────┘
+                        │ contextBridge + IPC
+┌───────────────────────┴──────────────────────────────┐
+│                    React Renderer                    │
+│  App.tsx: 网格布局 · 磁贴管理 · 跨磁贴事件           │
+│  WidgetContainer: 外壳 · 通用样式 · 右键设置         │
+│  widgets: 十一种内置磁贴                             │
+│  plugin-runtime: 受信任本地插件动态注册              │
+└──────────────────────────────────────────────────────┘
 ```
 
-### 数据流
+### 核心数据流
 
-1. 磁贴设置变更 → `updateWidgetSettings` → 防抖 1s → IPC → `storage.ts` 写入 JSON
-2. 系统数据 → `system-monitor.ts` 定时采集 → IPC 广播 → `SystemWidget` 渲染
-3. QQ 消息 → `qq-bridge.ts` 轮询 NapCat API → IPC 广播 → `QQWidget` 渲染
-4. 任务调度 → `task-scheduler.ts` 每秒检查 → 执行 + 日志 + 通知广播
-5. 跨磁贴 → 任务计划通过 IPC 中转 → App.tsx 注入目标磁贴 settings
-6. 插件 → Main 读取文件 → IPC 传输代码 → Renderer 沙箱执行 → 注册到 widgetRegistry
+1. 磁贴配置变化 → `App.tsx` 防抖 → IPC → `storage.ts` 写入 JSON
+2. 系统监控磁贴挂载 → 主进程每 3 秒采集系统数据 → IPC 广播 → 磁贴更新
+3. QQ 磁贴每 3 秒请求历史消息 → `qq-bridge.ts` 调用 NapCat → 新消息广播
+4. 下一项磁贴请求统一日程 → 旧版课表与手动日程合并 → 返回最近安排
+5. QQ 模式切换 → 按安装路径识别进程 → 正常退出 / 明确确认强制退出 → 健康检查
+6. 群聊聚合服务轮询指定群 → 本地去重和主题聚类 → 兴趣排序与反馈学习
+7. 聚合实验室导入脱敏文本 → 同一生产引擎计算 → 返回主题、评分轨迹与沙盒反馈
+8. 配置诊断读取文件与缓存状态 → 可选 localhost 深度探测 → 返回脱敏检查结果
+9. 任务计划磁贴启动调度器 → `task-scheduler.ts` 每秒检查 → 执行、日志和通知
+10. 任务启用联动 → IPC 广播 → `App.tsx` 将数据注入第一个日程或快捷启动磁贴
+11. 插件启动加载 → 主进程读取文件 → IPC 传输代码 → 渲染进程动态注册磁贴
+
+### 跨磁贴联动
+
+任务计划可以同步到已有磁贴：
+
+- 同步到日程：向第一个日程磁贴写入对应事件
+- 同步到快捷启动：向第一个快捷启动磁贴写入非命令类型任务
+
+目标磁贴不存在时不会自动创建。联动数据通过固定 ID 去重。
 
 ### 磁贴样式系统
 
-每个磁贴的视觉样式通过 `WidgetStyle` 接口定义，由 `WidgetContainer` 转换为 CSS 变量驱动渲染：
+每个磁贴的 `settings.style` 由 `WidgetContainer` 转换为 CSS 变量：
 
-- `--w-bg` 背景色 + 透明度
-- `--w-border` 边框色
-- `--w-accent` 强调色
-- `--w-glow` 发光效果
-- `--w-font-size/color/family` 字体
-- `--w-header-bg` / `--w-title-color` 标题栏
+- `--w-bg`：背景色和透明度
+- `--w-border` / `--w-border-w`：边框颜色和宽度
+- `--w-accent`：强调色
+- `--w-glow`：发光效果
+- `--w-font-size` / `--w-font-color` / `--w-font-family`：字体
+- `--w-header-bg` / `--w-title-color`：标题栏
+
+## 文档
+
+- [API 磁贴使用指南](docs/API磁贴使用指南.md)
+- [插件开发指南](docs/插件开发指南.md)
+- [个人助理配置与运行指南](docs/个人助理配置与运行指南.md)
+- [QQ群信息聚合 V1 与接入方案](docs/QQ群信息聚合V1.md)
+- [配置诊断与聚合实验室](docs/配置诊断与聚合实验室.md)
+
+## 当前边界
+
+- 项目面向 Windows 桌面环境，其他系统未做完整适配验证。
+- 当前没有 Electron 安装包生成配置。
+- QQ 能力依赖本机 NapCat/AstrBot，当前切换管理器只支持 Windows。
+- 旧版 `.xls` 课表读取依赖 Windows ACE OLEDB 16；格式无法定位的“其它课程”需手动补入日程。
+- 云服务器联动、模型生成式摘要和嵌入式设备投影仍属于下一阶段；V1 群聊聚合完全在本机运行。
+- 插件是受信任的本地脚本，不应安装来源不明的插件。
+- 主进程任务调度器预留了 `cron` 类型，但当前界面只提供单次、每天、每周和间隔触发。
 
 ## 技术栈
 
 - Electron 28
 - React 18 + TypeScript 5
 - Vite 5
-- react-grid-layout（网格布局）
-- systeminformation（系统数据采集）
+- react-grid-layout
+- systeminformation
 
 ## 参与贡献
 
 1. Fork 本仓库
-2. 创建特性分支 (`git checkout -b feature/my-feature`)
-3. 提交更改 (`git commit -m 'feat: add my feature'`)
-4. 推送到分支 (`git push origin feature/my-feature`)
+2. 创建特性分支：`git checkout -b feature/my-feature`
+3. 提交更改：`git commit -m "feat: add my feature"`
+4. 推送分支：`git push origin feature/my-feature`
 5. 创建 Pull Request
 
-提交信息建议遵循 [Conventional Commits](https://www.conventionalcommits.org/) 规范。
+提交信息建议遵循 [Conventional Commits](https://www.conventionalcommits.org/)。
 
 ## 许可证
 

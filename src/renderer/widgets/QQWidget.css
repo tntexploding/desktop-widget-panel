@@ -19,6 +19,10 @@
   flex-shrink: 0;
 }
 
+.qq-runtime + .qq-status {
+  margin-top: 4px;
+}
+
 .qq-status-dot {
   width: 6px;
   height: 6px;
@@ -174,6 +178,11 @@
 
 .qq-input:focus {
   border-color: rgba(0, 180, 255, 0.5);
+}
+
+.qq-input:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
 }
 
 .qq-input::placeholder {

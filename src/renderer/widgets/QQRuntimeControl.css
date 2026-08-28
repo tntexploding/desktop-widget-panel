@@ -1,0 +1,127 @@
+.qq-runtime {
+  flex-shrink: 0;
+  padding-bottom: 6px;
+  border-bottom: 1px solid rgba(0, 150, 255, 0.1);
+}
+
+.qq-runtime-summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.qq-runtime-indicator {
+  width: 7px;
+  height: 7px;
+  flex-shrink: 0;
+  border: 1px solid #557084;
+  background: #2a3c48;
+}
+
+.qq-runtime-indicator.mode-personal {
+  border-color: #66aee0;
+  background: #448fc4;
+}
+
+.qq-runtime-indicator.mode-bot {
+  border-color: #77d9ac;
+  background: #52b987;
+}
+
+.qq-runtime-indicator.mode-mixed,
+.qq-runtime-indicator.mode-error {
+  border-color: #e0a15b;
+  background: #bd6f3b;
+}
+
+.qq-runtime-indicator.mode-transitioning,
+.qq-runtime-indicator.mode-loading {
+  border-color: #8bb9d0;
+  background: #4c7f99;
+  animation: qq-runtime-pulse 1s ease-in-out infinite;
+}
+
+.qq-runtime-label {
+  min-width: 0;
+  overflow: hidden;
+  color: #6f9bb4;
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.qq-runtime-actions {
+  display: flex;
+  margin-left: auto;
+  border: 1px solid rgba(0, 150, 255, 0.22);
+}
+
+.qq-runtime-button {
+  min-width: 42px;
+  padding: 3px 7px;
+  border: 0;
+  border-right: 1px solid rgba(0, 150, 255, 0.18);
+  background: rgba(0, 36, 68, 0.72);
+  color: #6f9bb4;
+  font: inherit;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.qq-runtime-button:last-child {
+  border-right: 0;
+}
+
+.qq-runtime-button[aria-pressed="true"] {
+  background: rgba(0, 132, 200, 0.22);
+  color: #cceeff;
+}
+
+.qq-runtime-button:focus-visible,
+.qq-runtime-confirm button:focus-visible {
+  position: relative;
+  outline: 2px solid #8ed5f4;
+  outline-offset: 2px;
+  z-index: 1;
+}
+
+.qq-runtime-button:disabled {
+  cursor: wait;
+  opacity: 0.5;
+}
+
+.qq-runtime-alert {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 5px;
+  color: #d5a15f;
+  font-size: 9px;
+}
+
+.qq-runtime-confirm {
+  display: flex;
+  flex-shrink: 0;
+  gap: 4px;
+}
+
+.qq-runtime-confirm button {
+  padding: 2px 5px;
+  border: 1px solid rgba(218, 151, 75, 0.35);
+  background: rgba(92, 51, 24, 0.42);
+  color: #e6b675;
+  font: inherit;
+  cursor: pointer;
+}
+
+@keyframes qq-runtime-pulse {
+  0%, 100% { opacity: 0.45; }
+  50% { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .qq-runtime-indicator {
+    animation: none;
+  }
+}

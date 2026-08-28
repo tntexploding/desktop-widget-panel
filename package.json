@@ -7,8 +7,11 @@
     "dev": "concurrently \"npm run dev:react\" \"npm run dev:electron\"",
     "dev:react": "vite",
     "dev:electron": "node scripts/dev-electron.js",
-    "build": "npx tsc -p tsconfig.main.json",
-    "start": "npx electron ."
+    "build": "npm run build:main && npm run build:renderer",
+    "build:main": "tsc -p tsconfig.main.json",
+    "build:renderer": "vite build",
+    "start": "electron .",
+    "test": "npm run build:main && node --test tests/*.test.cjs"
   },
   "dependencies": {
     "react": "^18.2.0",
@@ -20,7 +23,6 @@
     "@types/node": "^20.10.0",
     "@types/react": "^18.2.0",
     "@types/react-dom": "^18.2.0",
-    "@types/react-grid-layout": "^2.1.0",
     "@vitejs/plugin-react": "^4.2.0",
     "concurrently": "^8.2.0",
     "electron": "^28.0.0",

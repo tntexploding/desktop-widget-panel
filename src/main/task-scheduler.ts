@@ -146,11 +146,10 @@ async function sendNotification(
 
     const content = `[任务计划] ${task.name}\n${statusText}\n时间: ${now}${message ? '\n' + message : ''}`;
 
-    // 广播给渲染进程，让它通过已有的 QQ IPC 发送
-    for (const win of BrowserWindow.getAllWindows()) {
-      if (!win.isDestroyed()) {
-        win.webContents.send('task-notify-qq', { type: qqType, id: qqId, content });
-      }
+    try {
+      await sendMessage(qqType, qqId, content);
+    } catch (e: any) {
+      console.error('[TaskScheduler] QQ notify error:', e.message);
     }
   }
 
@@ -318,7 +317,9 @@ async function executeTask(task: TaskConfig): Promise<{ success: boolean; output
 // ===== 调度器 =====
 let schedulerTimer: NodeJS.Timeout | undefined;
 let currentTasks: TaskConfig[] = [];
-// 防止同一触发窗口内重复执行：记录 taskId -> 上次触发的时间戳(分钟精度)
+const taskGroups: Map<string, TaskConfig[]> = new Map();
+const taskGroupRefCounts: Map<string, number> = new Map();
+// 防止同一计划时间重复执行：记录 taskId -> 本次 nextRun 的精确时间戳
 const firedKeys: Map<string, string> = new Map();
 
 function getNextRunTime(task: TaskConfig): Date | null {
@@ -343,7 +344,7 @@ function getNextRunTime(task: TaskConfig): Date | null {
     case 'weekly': {
       if (!task.triggerTime || !task.triggerDays?.length) return null;
       const [h, m] = task.triggerTime.split(':').map(Number);
-      const days = task.triggerDays.sort();
+      const days = [...task.triggerDays].sort();
       for (let offset = 0; offset < 7; offset++) {
         const candidate = new Date(now);
         candidate.setDate(candidate.getDate() + offset);
@@ -376,13 +377,28 @@ function checkAndRunTasks() {
     if (!task.enabled) continue;
     if (runningProcesses.has(task.id)) continue; // 已在运行
 
-    const nextRun = getNextRunTime(task);
+    let nextRun = task.nextRun ? new Date(task.nextRun) : getNextRunTime(task);
     if (!nextRun) continue;
+    if (Number.isNaN(nextRun.getTime())) {
+      task.nextRun = undefined;
+      continue;
+    }
+    if (!task.nextRun) task.nextRun = nextRun.toISOString();
 
-    // 3 秒窗口内触发
-    if (Math.abs(nowMs - nextRun.getTime()) < 3000) {
-      // 用分钟精度的 key 防止重复触发
-      const fireKey = `${task.id}_${nextRun.getFullYear()}-${nextRun.getMonth()}-${nextRun.getDate()}-${nextRun.getHours()}-${nextRun.getMinutes()}`;
+    // 固定时刻任务错过窗口后重新计算；间隔任务则尽快补跑一次。
+    if (task.triggerType !== 'interval' && nextRun.getTime() < nowMs - 3000) {
+      task.nextRun = undefined;
+      nextRun = getNextRunTime(task);
+      task.nextRun = nextRun?.toISOString();
+      continue;
+    }
+
+    const shouldRun = task.triggerType === 'interval'
+      ? nowMs >= nextRun.getTime()
+      : Math.abs(nowMs - nextRun.getTime()) < 3000;
+
+    if (shouldRun) {
+      const fireKey = `${task.id}_${nextRun.toISOString()}`;
       if (firedKeys.has(fireKey)) continue;
       firedKeys.set(fireKey, now.toISOString());
 
@@ -395,6 +411,7 @@ function checkAndRunTasks() {
       }
 
       task.lastRun = now.toISOString();
+      task.nextRun = undefined;
       task.status = 'running';
       broadcastTaskUpdate(task);
 
@@ -422,44 +439,104 @@ function broadcastTaskUpdate(task: TaskConfig) {
   }
 }
 
-export function startScheduler(tasks: TaskConfig[]) {
-  currentTasks = tasks;
-  // 计算 nextRun
-  for (const task of currentTasks) {
-    task.nextRun = getNextRunTime(task)?.toISOString();
-  }
-  if (schedulerTimer) clearInterval(schedulerTimer);
-  schedulerTimer = setInterval(checkAndRunTasks, 1000);
-  console.log(`[TaskScheduler] started with ${tasks.length} tasks`);
+function rebuildCurrentTasks() {
+  currentTasks = Array.from(taskGroups.values()).flat();
 }
 
-export function stopScheduler() {
+function hasScheduleChanged(task: TaskConfig, previous?: TaskConfig): boolean {
+  if (!previous) return true;
+  return task.triggerType !== previous.triggerType
+    || task.triggerTime !== previous.triggerTime
+    || task.triggerInterval !== previous.triggerInterval
+    || JSON.stringify(task.triggerDays || []) !== JSON.stringify(previous.triggerDays || []);
+}
+
+function mergeRuntimeState(tasks: TaskConfig[], previousTasks: TaskConfig[] = []): TaskConfig[] {
+  return tasks.map((task) => {
+    const previous = previousTasks.find((item) => item.id === task.id);
+    const keepPreviousSchedule = !hasScheduleChanged(task, previous);
+    const merged = {
+      ...task,
+      status: task.status ?? previous?.status,
+      lastRun: task.lastRun ?? previous?.lastRun,
+      lastResult: task.lastResult ?? previous?.lastResult,
+      nextRun: keepPreviousSchedule ? (task.nextRun ?? previous?.nextRun) : undefined,
+    };
+    if (!merged.nextRun) {
+      merged.nextRun = getNextRunTime(merged)?.toISOString();
+    }
+    return merged;
+  });
+}
+
+function replaceTaskGroup(ownerId: string, tasks: TaskConfig[]) {
+  const previousTasks = taskGroups.get(ownerId) || [];
+  const nextIds = new Set(tasks.map((task) => task.id));
+  for (const previous of previousTasks) {
+    if (!nextIds.has(previous.id)) killTask(previous.id);
+  }
+  taskGroups.set(ownerId, mergeRuntimeState(tasks, previousTasks));
+  rebuildCurrentTasks();
+}
+
+export function startScheduler(ownerId: string, tasks: TaskConfig[]) {
+  taskGroupRefCounts.set(ownerId, (taskGroupRefCounts.get(ownerId) || 0) + 1);
+  replaceTaskGroup(ownerId, tasks);
+  if (schedulerTimer) clearInterval(schedulerTimer);
+  schedulerTimer = setInterval(checkAndRunTasks, 1000);
+  console.log(`[TaskScheduler] started with ${currentTasks.length} task(s) from ${taskGroups.size} owner(s)`);
+}
+
+export function stopScheduler(ownerId?: string) {
+  if (ownerId) {
+    const currentRefs = taskGroupRefCounts.get(ownerId);
+    if (!currentRefs) return;
+
+    const remainingRefs = currentRefs - 1;
+    if (remainingRefs > 0) {
+      taskGroupRefCounts.set(ownerId, remainingRefs);
+      console.log(`[TaskScheduler] retained owner ${ownerId} for ${remainingRefs} subscriber(s)`);
+      return;
+    }
+    taskGroupRefCounts.delete(ownerId);
+  } else {
+    taskGroupRefCounts.clear();
+  }
+
+  const removedTasks = ownerId ? taskGroups.get(ownerId) || [] : currentTasks;
+  if (ownerId) {
+    taskGroups.delete(ownerId);
+  } else {
+    taskGroups.clear();
+  }
+  rebuildCurrentTasks();
+
+  for (const task of removedTasks) {
+    killTask(task.id);
+  }
+
+  if (currentTasks.length > 0) {
+    console.log(`[TaskScheduler] retained ${currentTasks.length} task(s) from ${taskGroups.size} owner(s)`);
+    return;
+  }
+
   if (schedulerTimer) {
     clearInterval(schedulerTimer);
     schedulerTimer = undefined;
   }
-  // 终止所有运行中的进程
-  for (const [id, child] of runningProcesses) {
-    try { child.kill(); } catch { /* ignore */ }
-  }
   runningProcesses.clear();
-  currentTasks = [];
   console.log('[TaskScheduler] stopped');
 }
 
-export function updateSchedulerTasks(tasks: TaskConfig[]) {
-  currentTasks = tasks;
-  for (const task of currentTasks) {
-    if (!task.nextRun) {
-      task.nextRun = getNextRunTime(task)?.toISOString();
-    }
-  }
+export function updateSchedulerTasks(ownerId: string, tasks: TaskConfig[]) {
+  replaceTaskGroup(ownerId, tasks);
 }
 
 export function runTaskNow(taskId: string): Promise<{ success: boolean; output: string; error?: string }> {
   const task = currentTasks.find((t) => t.id === taskId);
   if (!task) return Promise.resolve({ success: false, output: '', error: 'Task not found' });
   task.lastRun = new Date().toISOString();
+  task.nextRun = undefined;
   task.status = 'running';
   broadcastTaskUpdate(task);
   return executeTask(task).then((result) => {

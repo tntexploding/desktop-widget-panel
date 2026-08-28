@@ -333,7 +333,8 @@ function TaskForm({ initial, onSave, onCancel, isEdit }: TaskFormProps) {
 }
 
 // ===== 主组件 =====
-function TaskSchedulerWidget({ settings, onSettingsChange }: {
+function TaskSchedulerWidget({ widgetId, settings, onSettingsChange }: {
+  widgetId: string;
   settings?: Partial<TaskSchedulerSettings>;
   onSettingsChange?: (s: TaskSchedulerSettings) => void;
 }) {
@@ -358,10 +359,8 @@ function TaskSchedulerWidget({ settings, onSettingsChange }: {
 
   // 从 settings 同步
   useEffect(() => {
-    if (config.tasks && config.tasks.length > 0) {
-      setTasks(config.tasks);
-    }
-  }, [config.tasks?.length]);
+    setTasks(config.tasks || []);
+  }, [settings?.tasks]);
 
   // 保存
   const saveTasks = useCallback((newTasks: TaskConfig[]) => {
@@ -374,50 +373,50 @@ function TaskSchedulerWidget({ settings, onSettingsChange }: {
   const toggleScheduler = useCallback(async () => {
     if (!window.electronAPI) return;
     if (schedulerActive) {
-      await window.electronAPI.stopScheduler();
+      await window.electronAPI.stopScheduler(widgetId);
       setSchedulerActive(false);
     } else {
-      await window.electronAPI.startScheduler(tasksRef.current);
+      await window.electronAPI.startScheduler({ ownerId: widgetId, tasks: tasksRef.current });
       setSchedulerActive(true);
     }
-  }, [schedulerActive]);
+  }, [schedulerActive, widgetId]);
 
   // 启动时自动开启调度器
   useEffect(() => {
     if (!window.electronAPI?.startScheduler) return;
     if (tasks.length > 0) {
-      window.electronAPI.startScheduler(tasks).then(() => setSchedulerActive(true));
+      window.electronAPI.startScheduler({ ownerId: widgetId, tasks }).then(() => setSchedulerActive(true));
     }
     return () => {
-      window.electronAPI?.stopScheduler();
+      window.electronAPI?.stopScheduler(widgetId);
     };
-  }, []);
+  }, [widgetId]);
 
   // 任务变化时更新调度器
   useEffect(() => {
     if (schedulerActive && window.electronAPI?.updateSchedulerTasks) {
-      window.electronAPI.updateSchedulerTasks(tasks);
+      window.electronAPI.updateSchedulerTasks({ ownerId: widgetId, tasks });
     }
-  }, [tasks, schedulerActive]);
+  }, [tasks, schedulerActive, widgetId]);
 
   // 监听任务状态更新
   useEffect(() => {
     if (!window.electronAPI?.onTaskUpdate) return;
-    window.electronAPI.onTaskUpdate((data: any) => {
+    const unsubscribe = window.electronAPI.onTaskUpdate((data: any) => {
       setTasks((prev) => prev.map((t) =>
         t.id === data.id ? { ...t, status: data.status, lastRun: data.lastRun, lastResult: data.lastResult, nextRun: data.nextRun } : t
       ));
     });
-    return () => { window.electronAPI?.offTaskUpdate(); };
+    return unsubscribe;
   }, []);
 
   // 监听日志
   useEffect(() => {
     if (!window.electronAPI?.onTaskLog) return;
-    window.electronAPI.onTaskLog((entry: TaskLogEntry) => {
+    const unsubscribe = window.electronAPI.onTaskLog((entry: TaskLogEntry) => {
       setLogs((prev) => [...prev.slice(-199), entry]);
     });
-    return () => { window.electronAPI?.offTaskLog(); };
+    return unsubscribe;
   }, []);
 
   // 加载历史日志

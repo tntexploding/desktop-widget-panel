@@ -1,16 +1,17 @@
 import { contextBridge, ipcRenderer } from 'electron';
 
+function subscribe(channel: string, callback: (data: any) => void) {
+  const listener = (_event: Electron.IpcRendererEvent, data: any) => callback(data);
+  ipcRenderer.on(channel, listener);
+  return () => ipcRenderer.removeListener(channel, listener);
+}
+
 contextBridge.exposeInMainWorld('electronAPI', {
   platform: process.platform,
   // 系统监控
   startMonitor: () => ipcRenderer.invoke('monitor:start'),
   stopMonitor: () => ipcRenderer.invoke('monitor:stop'),
-  onSystemData: (callback: (data: any) => void) => {
-    ipcRenderer.on('system-data', (_event, data) => callback(data));
-  },
-  offSystemData: () => {
-    ipcRenderer.removeAllListeners('system-data');
-  },
+  onSystemData: (callback: (data: any) => void) => subscribe('system-data', callback),
   // 布局持久化
   loadLayout: () => ipcRenderer.invoke('layout:load'),
   saveLayout: (items: any) => ipcRenderer.invoke('layout:save', items),
@@ -28,12 +29,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   sendQQMessage: (data: { type: string; id: number; content: string }) => ipcRenderer.invoke('qq:send', data),
   proxyImage: (url: string) => ipcRenderer.invoke('qq:proxyImage', url),
   getQQMessages: (data: { type: string; id: number; count: number }) => ipcRenderer.invoke('qq:getMessages', data),
-  onQQMessage: (callback: (data: any) => void) => {
-    ipcRenderer.on('qq-message', (_event, data) => callback(data));
-  },
-  offQQMessage: () => {
-    ipcRenderer.removeAllListeners('qq-message');
-  },
+  onQQMessage: (callback: (data: any) => void) => subscribe('qq-message', callback),
   // 图片操作
   saveImage: (data: { dataUrl: string; originalUrl: string; openFolder?: boolean }) =>
     ipcRenderer.invoke('image:save', data),
@@ -45,39 +41,18 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // 系统通知
   showNotification: (data: { title: string; body: string }) => ipcRenderer.invoke('notification:show', data),
   // 任务计划
-  startScheduler: (tasks: any[]) => ipcRenderer.invoke('task:startScheduler', tasks),
-  stopScheduler: () => ipcRenderer.invoke('task:stopScheduler'),
-  updateSchedulerTasks: (tasks: any[]) => ipcRenderer.invoke('task:updateTasks', tasks),
+  startScheduler: (data: { ownerId: string; tasks: any[] }) => ipcRenderer.invoke('task:startScheduler', data),
+  stopScheduler: (ownerId: string) => ipcRenderer.invoke('task:stopScheduler', ownerId),
+  updateSchedulerTasks: (data: { ownerId: string; tasks: any[] }) => ipcRenderer.invoke('task:updateTasks', data),
   runTaskNow: (taskId: string) => ipcRenderer.invoke('task:runNow', taskId),
   killTask: (taskId: string) => ipcRenderer.invoke('task:kill', taskId),
   getTaskLogs: (data: { taskId?: string; limit?: number }) => ipcRenderer.invoke('task:getLogs', data),
-  onTaskLog: (callback: (data: any) => void) => {
-    ipcRenderer.on('task-log', (_event, data) => callback(data));
-  },
-  offTaskLog: () => {
-    ipcRenderer.removeAllListeners('task-log');
-  },
-  onTaskUpdate: (callback: (data: any) => void) => {
-    ipcRenderer.on('task-update', (_event, data) => callback(data));
-  },
-  offTaskUpdate: () => {
-    ipcRenderer.removeAllListeners('task-update');
-  },
-  onTaskNotifyQQ: (callback: (data: any) => void) => {
-    ipcRenderer.on('task-notify-qq', (_event, data) => callback(data));
-  },
-  offTaskNotifyQQ: () => {
-    ipcRenderer.removeAllListeners('task-notify-qq');
-  },
+  onTaskLog: (callback: (data: any) => void) => subscribe('task-log', callback),
+  onTaskUpdate: (callback: (data: any) => void) => subscribe('task-update', callback),
   // 跨磁贴通信
   addCalendarEvent: (eventData: any) => ipcRenderer.invoke('crossWidget:addCalendarEvent', eventData),
   addLauncherItem: (itemData: any) => ipcRenderer.invoke('crossWidget:addLauncherItem', itemData),
-  onCrossWidgetEvent: (callback: (data: any) => void) => {
-    ipcRenderer.on('cross-widget-event', (_event, data) => callback(data));
-  },
-  offCrossWidgetEvent: () => {
-    ipcRenderer.removeAllListeners('cross-widget-event');
-  },
+  onCrossWidgetEvent: (callback: (data: any) => void) => subscribe('cross-widget-event', callback),
   // 快捷启动
   launchApp: (target: string) => ipcRenderer.invoke('launcher:exec', target),
   getAppIcon: (filePath: string) => ipcRenderer.invoke('launcher:getIcon', filePath),
@@ -89,4 +64,24 @@ contextBridge.exposeInMainWorld('electronAPI', {
   reloadPlugins: () => ipcRenderer.invoke('plugin:reload'),
   // 存储路径
   getStoragePath: () => ipcRenderer.invoke('layout:getPath'),
+  // 个人助理：统一日程
+  getAgendaSnapshot: (options?: { upcomingCount?: number }) => ipcRenderer.invoke('agenda:getSnapshot', options),
+  // QQ 本地运行时
+  getQQRuntimeStatus: () => ipcRenderer.invoke('qqRuntime:getStatus'),
+  switchQQRuntime: (data: { target: 'personal' | 'bot'; force?: boolean }) => ipcRenderer.invoke('qqRuntime:switchMode', data),
+  onQQRuntimeStatus: (callback: (data: any) => void) => subscribe('qq-runtime-status', callback),
+  // QQ 群信息聚合
+  getAggregationSnapshot: (options?: any) => ipcRenderer.invoke('aggregation:getSnapshot', options),
+  refreshAggregation: (options?: any) => ipcRenderer.invoke('aggregation:refresh', options),
+  setAggregationFeedback: (data: any) => ipcRenderer.invoke('aggregation:setFeedback', data),
+  onAggregationSnapshot: (callback: (data: any) => void) => subscribe('aggregation-snapshot', callback),
+  // 配置与只读诊断
+  getConfigurationSnapshot: (options?: any) => ipcRenderer.invoke('configuration:getSnapshot', options),
+  savePersonalConfig: (draft: any) => ipcRenderer.invoke('configuration:save', draft),
+  revealPersonalConfig: () => ipcRenderer.invoke('configuration:reveal'),
+  // 聚合仿真实验室
+  getAggregationSimulationDefaults: () => ipcRenderer.invoke('aggregationSimulator:getDefaults'),
+  runAggregationSimulation: (request: any) => ipcRenderer.invoke('aggregationSimulator:run', request),
+  importAggregationSimulationSource: () => ipcRenderer.invoke('aggregationSimulator:importSource'),
+  exportAggregationSimulation: (data: any) => ipcRenderer.invoke('aggregationSimulator:export', data),
 });

@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
-import { WidgetSettings } from '../../shared/types';
+import { QQRuntimeStatus, WidgetSettings } from '../../shared/types';
 import './QQWidget.css';
 import ImageViewer from '../components/ImageViewer';
+import QQRuntimeControl from './QQRuntimeControl';
 
 interface QQWidgetSettings extends WidgetSettings {
   targetType: 'group' | 'private';
@@ -122,7 +123,7 @@ function QQWidget({ settings }: { settings?: Partial<QQWidgetSettings> }) {
     targetType: 'group',
     targetId: '',
     messageCount: 5,
-    napcatApiUrl: 'http://127.0.0.1:5800',
+    napcatApiUrl: '',
     ...settings,
   };
 
@@ -135,8 +136,25 @@ function QQWidget({ settings }: { settings?: Partial<QQWidgetSettings> }) {
   const [showEmoji, setShowEmoji] = useState(false);
   const [sending, setSending] = useState(false);
   const [viewerImage, setViewerImage] = useState<{ src: string; originalUrl: string } | null>(null);
+  const [runtimeStatus, setRuntimeStatus] = useState<QQRuntimeStatus | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const isBotMode = runtimeStatus?.mode === 'bot';
+
+  useEffect(() => {
+    if (!window.electronAPI?.getQQRuntimeStatus) return;
+    let active = true;
+    window.electronAPI.getQQRuntimeStatus()
+      .then((status) => { if (active) setRuntimeStatus(status); })
+      .catch(() => undefined);
+    const unsubscribe = window.electronAPI.onQQRuntimeStatus?.((status) => {
+      if (active) setRuntimeStatus(status);
+    });
+    return () => {
+      active = false;
+      unsubscribe?.();
+    };
+  }, []);
 
   // Open image viewer
   const openImageViewer = useCallback((src: string, originalUrl: string) => {
@@ -149,13 +167,17 @@ function QQWidget({ settings }: { settings?: Partial<QQWidgetSettings> }) {
   // 启动 Bridge
   useEffect(() => {
     if (!window.electronAPI?.startQQBridge) return;
+    if (!isBotMode) {
+      setBridgeOnline(false);
+      return;
+    }
 
     const startBridge = async () => {
       try {
         const result = await window.electronAPI!.startQQBridge({
           napcatApiUrl: config.napcatApiUrl,
         });
-        setBridgeOnline(result.success);
+        setBridgeOnline(Boolean(result.success && runtimeStatus?.components.napCat.apiHealthy));
         console.log('[QQ Widget] Bridge started:', result);
       } catch (e) {
         console.error('[QQ Widget] Bridge start failed:', e);
@@ -164,13 +186,13 @@ function QQWidget({ settings }: { settings?: Partial<QQWidgetSettings> }) {
     };
 
     startBridge();
-  }, [config.napcatApiUrl]);
+  }, [config.napcatApiUrl, isBotMode, runtimeStatus?.components.napCat.apiHealthy]);
 
   // 监听实时消息推送
   useEffect(() => {
     if (!config.targetId || !window.electronAPI?.onQQMessage) return;
 
-    window.electronAPI.onQQMessage((data: any) => {
+    const unsubscribe = window.electronAPI.onQQMessage((data: any) => {
       if (data.key === cacheKey) {
         setMessages((prev) => {
           const next = [...prev, data.message];
@@ -180,13 +202,14 @@ function QQWidget({ settings }: { settings?: Partial<QQWidgetSettings> }) {
     });
 
     return () => {
-      window.electronAPI?.offQQMessage();
+      unsubscribe();
     };
   }, [cacheKey, config.messageCount, config.targetId]);
 
   // 定时通过 IPC 轮询消息
   useEffect(() => {
     if (!config.targetId || !window.electronAPI?.getQQMessages) return;
+    if (!isBotMode) return;
 
     const fetchMessages = async () => {
       try {
@@ -200,6 +223,7 @@ function QQWidget({ settings }: { settings?: Partial<QQWidgetSettings> }) {
           setBridgeOnline(true);
         } else if (data.error) {
           console.warn('[QQ Widget] get messages:', data.error);
+          setBridgeOnline(false);
         }
       } catch {
         // NapCat 可能未运行
@@ -209,7 +233,7 @@ function QQWidget({ settings }: { settings?: Partial<QQWidgetSettings> }) {
     fetchMessages();
     const timer = setInterval(fetchMessages, 3000);
     return () => clearInterval(timer);
-  }, [config.targetId, config.targetType, config.messageCount]);
+  }, [config.targetId, config.targetType, config.messageCount, isBotMode]);
 
   // 自动滚动到底部
   useEffect(() => {
@@ -218,7 +242,7 @@ function QQWidget({ settings }: { settings?: Partial<QQWidgetSettings> }) {
 
   // 发送消息（通过 IPC 直接调用 NapCat API）
   const handleSend = useCallback(async () => {
-    if (!inputText.trim() || sending || !config.targetId) return;
+    if (!inputText.trim() || sending || !config.targetId || !isBotMode) return;
     if (!window.electronAPI?.sendQQMessage) return;
 
     setSending(true);
@@ -238,7 +262,7 @@ function QQWidget({ settings }: { settings?: Partial<QQWidgetSettings> }) {
     } finally {
       setSending(false);
     }
-  }, [inputText, sending, config.targetId, config.targetType]);
+  }, [inputText, sending, config.targetId, config.targetType, isBotMode]);
 
   // 回车发送
   const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -258,6 +282,7 @@ function QQWidget({ settings }: { settings?: Partial<QQWidgetSettings> }) {
   if (!config.targetId) {
     return (
       <div className="qq-widget">
+        <QQRuntimeControl status={runtimeStatus} onStatusChange={setRuntimeStatus} />
         <div className="qq-empty">右键配置目标群号或 QQ 号</div>
       </div>
     );
@@ -265,6 +290,7 @@ function QQWidget({ settings }: { settings?: Partial<QQWidgetSettings> }) {
 
   return (
     <div className="qq-widget">
+      <QQRuntimeControl status={runtimeStatus} onStatusChange={setRuntimeStatus} />
       {/* 状态栏 */}
       <div className="qq-status">
         <div className={`qq-status-dot ${bridgeOnline ? 'online' : 'offline'}`} />
@@ -340,12 +366,13 @@ function QQWidget({ settings }: { settings?: Partial<QQWidgetSettings> }) {
           value={inputText}
           onChange={(e) => setInputText(e.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder="输入消息..."
+          placeholder={isBotMode ? '输入消息...' : '切换到 Bot 后可发送'}
+          disabled={!isBotMode}
         />
         <button
           className="qq-send-btn"
           onClick={handleSend}
-          disabled={!inputText.trim() || sending}
+          disabled={!inputText.trim() || sending || !isBotMode}
         >
           发送
         </button>

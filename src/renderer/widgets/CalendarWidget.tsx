@@ -543,10 +543,8 @@ function CalendarWidget({ settings, onSettingsChange }: CalendarWidgetProps) {
 
   // 从 settings 同步 events
   useEffect(() => {
-    if (config.events && config.events.length > 0) {
-      setEvents(config.events);
-    }
-  }, [config.events?.length]);
+    setEvents(config.events || []);
+  }, [settings?.events]);
 
   // 保存日程到 settings
   const saveEvents = useCallback((evts: CalendarEvent[]) => {
@@ -680,17 +678,16 @@ function CalendarWidget({ settings, onSettingsChange }: CalendarWidgetProps) {
               isRecurring: true,
             });
           } else {
-            // Non-recurring: only show if within range
+            // Non-recurring: week view is bounded; all view shows every stored event.
             const evtStart = new Date(evt.start);
-            const rangeEnd = view === 'week' ? weekEnd : new Date(todayStart.getTime() + 90 * 86400000);
-            if (evtStart >= todayStart || new Date(evt.end) >= todayStart) {
-              if (evtStart <= rangeEnd) {
-                result.push({
-                  ...evt,
-                  instanceDate: evtStart,
-                  isRecurring: false,
-                });
-              }
+            const isInRange = view === 'all'
+              || ((evtStart >= todayStart || new Date(evt.end) >= todayStart) && evtStart <= weekEnd);
+            if (isInRange) {
+              result.push({
+                ...evt,
+                instanceDate: evtStart,
+                isRecurring: false,
+              });
             }
           }
         }

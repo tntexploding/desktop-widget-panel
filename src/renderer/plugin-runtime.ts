@@ -27,6 +27,8 @@ export interface LoadedPlugin {
   label: string;
   defaultColSpan: number;
   defaultRowSpan: number;
+  minColSpan: number;
+  minRowSpan: number;
   defaultSettings: Record<string, any>;
   Widget: React.ComponentType<any>;
   SettingsPanel?: React.ComponentType<any>;
@@ -78,7 +80,10 @@ function executePluginCode(code: string, pluginType: string): any {
 }
 
 // 注入 CSS
-function injectCSS(cssCode: string, pluginType: string) {
+function injectCSS(cssCode: string | undefined, pluginType: string) {
+  document.head.querySelector(`style[data-plugin="${CSS.escape(pluginType)}"]`)?.remove();
+  if (!cssCode) return;
+
   const style = document.createElement('style');
   style.setAttribute('data-plugin', pluginType);
   style.textContent = cssCode;
@@ -107,9 +112,7 @@ export function loadPlugin(data: PluginData): LoadedPlugin {
   const { manifest, widgetCode, settingsCode, cssCode } = data;
 
   // 注入 CSS
-  if (cssCode) {
-    injectCSS(cssCode, manifest.type);
-  }
+  injectCSS(cssCode, manifest.type);
 
   // 加载主组件
   let Widget: React.ComponentType<any>;
@@ -148,6 +151,8 @@ export function loadPlugin(data: PluginData): LoadedPlugin {
     label: manifest.name,
     defaultColSpan: manifest.defaultColSpan ?? 4,
     defaultRowSpan: manifest.defaultRowSpan ?? 4,
+    minColSpan: manifest.minColSpan ?? 1,
+    minRowSpan: manifest.minRowSpan ?? 1,
     defaultSettings: manifest.defaultSettings ?? {},
     Widget,
     SettingsPanel,
