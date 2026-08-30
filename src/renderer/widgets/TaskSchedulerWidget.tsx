@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useId, useRef } from 'react';
 import { WidgetSettings } from '../../shared/types';
 import './TaskSchedulerWidget.css';
 
@@ -136,9 +136,30 @@ interface TaskFormProps {
 
 function TaskForm({ initial, onSave, onCancel, isEdit }: TaskFormProps) {
   const [form, setForm] = useState(initial || defaultTask());
+  const formId = useId();
+  const previousFocusRef = useRef<HTMLElement | null>(document.activeElement instanceof HTMLElement ? document.activeElement : null);
+  const onCancelRef = useRef(onCancel);
+  const nameInputRef = useRef<HTMLInputElement>(null);
   const update = (patch: Partial<typeof form>) => setForm((p) => ({ ...p, ...patch }));
   const updateNotify = (patch: Partial<TaskNotifyConfig>) =>
     setForm((p) => ({ ...p, notify: { ...p.notify, ...patch } }));
+
+  useEffect(() => {
+    onCancelRef.current = onCancel;
+  }, [onCancel]);
+
+  useEffect(() => {
+    const focusFrame = window.requestAnimationFrame(() => nameInputRef.current?.focus());
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onCancelRef.current();
+    };
+    window.addEventListener('keydown', closeOnEscape);
+    return () => {
+      window.cancelAnimationFrame(focusFrame);
+      window.removeEventListener('keydown', closeOnEscape);
+      previousFocusRef.current?.focus();
+    };
+  }, []);
 
   const toggleDay = (day: number) => {
     const days = form.triggerDays || [];
@@ -147,17 +168,17 @@ function TaskForm({ initial, onSave, onCancel, isEdit }: TaskFormProps) {
   };
 
   return (
-    <div className="task-form-overlay" onMouseDown={(e) => e.stopPropagation()}>
-      <div className="task-form-title">{isEdit ? '编辑任务' : '添加任务'}</div>
+    <div className="task-form-overlay" role="dialog" aria-modal="true" aria-labelledby={`${formId}-title`} onMouseDown={(e) => e.stopPropagation()}>
+      <div className="task-form-title" id={`${formId}-title`}>{isEdit ? '编辑任务' : '添加任务'}</div>
 
       <div className="task-form-section">基本</div>
       <div className="task-form-row">
         <span className="task-form-label">名称</span>
-        <input className="task-form-input" value={form.name} onChange={(e) => update({ name: e.target.value })} placeholder="任务名称" />
+        <input ref={nameInputRef} autoFocus aria-label="任务名称" className="task-form-input" value={form.name} onChange={(e) => update({ name: e.target.value })} placeholder="任务名称" />
       </div>
       <div className="task-form-row">
         <span className="task-form-label">类型</span>
-        <select className="task-form-select" value={form.targetType} onChange={(e) => update({ targetType: e.target.value as any })}>
+        <select aria-label="任务类型" className="task-form-select" value={form.targetType} onChange={(e) => update({ targetType: e.target.value as any })}>
           <option value="file">文件/程序</option>
           <option value="url">URL</option>
           <option value="command">命令</option>
@@ -168,36 +189,36 @@ function TaskForm({ initial, onSave, onCancel, isEdit }: TaskFormProps) {
         <>
           <div className="task-form-row">
             <span className="task-form-label">发送到</span>
-            <select className="task-form-select" value={form.qqMessageType || 'group'} onChange={(e) => update({ qqMessageType: e.target.value as any })}>
+            <select aria-label="QQ 发送类型" className="task-form-select" value={form.qqMessageType || 'group'} onChange={(e) => update({ qqMessageType: e.target.value as any })}>
               <option value="group">群聊</option>
               <option value="private">好友</option>
             </select>
           </div>
           <div className="task-form-row">
             <span className="task-form-label">目标 ID</span>
-            <input className="task-form-input" value={form.qqMessageTarget || ''} onChange={(e) => update({ qqMessageTarget: e.target.value })} placeholder="群号或 QQ 号" />
+            <input aria-label="QQ 目标 ID" className="task-form-input" value={form.qqMessageTarget || ''} onChange={(e) => update({ qqMessageTarget: e.target.value })} placeholder="群号或 QQ 号" />
           </div>
           <div className="task-form-row">
             <span className="task-form-label">消息内容</span>
-            <textarea className="task-form-textarea" value={form.target} onChange={(e) => update({ target: e.target.value })} placeholder="要发送的消息内容" rows={3} />
+            <textarea aria-label="QQ 消息内容" className="task-form-textarea" value={form.target} onChange={(e) => update({ target: e.target.value })} placeholder="要发送的消息内容" rows={3} />
           </div>
         </>
       )}
       {form.targetType !== 'qqmessage' && (
         <div className="task-form-row">
           <span className="task-form-label">目标</span>
-          <input className="task-form-input" value={form.target} onChange={(e) => update({ target: e.target.value })} placeholder={form.targetType === 'url' ? 'https://...' : form.targetType === 'command' ? '命令行' : '文件路径'} />
+          <input aria-label="任务目标" className="task-form-input" value={form.target} onChange={(e) => update({ target: e.target.value })} placeholder={form.targetType === 'url' ? 'https://...' : form.targetType === 'command' ? '命令行' : '文件路径'} />
         </div>
       )}
       {form.targetType === 'command' && (
         <>
           <div className="task-form-row">
             <span className="task-form-label">参数</span>
-            <input className="task-form-input" value={form.args || ''} onChange={(e) => update({ args: e.target.value })} placeholder="可选" />
+            <input aria-label="命令参数" className="task-form-input" value={form.args || ''} onChange={(e) => update({ args: e.target.value })} placeholder="可选" />
           </div>
           <div className="task-form-row">
             <span className="task-form-label">工作目录</span>
-            <input className="task-form-input" value={form.workDir || ''} onChange={(e) => update({ workDir: e.target.value })} placeholder="可选" />
+            <input aria-label="命令工作目录" className="task-form-input" value={form.workDir || ''} onChange={(e) => update({ workDir: e.target.value })} placeholder="可选" />
           </div>
         </>
       )}
@@ -205,7 +226,7 @@ function TaskForm({ initial, onSave, onCancel, isEdit }: TaskFormProps) {
       <div className="task-form-section">调度</div>
       <div className="task-form-row">
         <span className="task-form-label">触发</span>
-        <select className="task-form-select" value={form.triggerType} onChange={(e) => update({ triggerType: e.target.value as any })}>
+        <select aria-label="触发方式" className="task-form-select" value={form.triggerType} onChange={(e) => update({ triggerType: e.target.value as any })}>
           <option value="once">单次</option>
           <option value="daily">每天</option>
           <option value="weekly">每周</option>
@@ -215,13 +236,13 @@ function TaskForm({ initial, onSave, onCancel, isEdit }: TaskFormProps) {
       {form.triggerType === 'once' && (
         <div className="task-form-row">
           <span className="task-form-label">时间</span>
-          <input className="task-form-input" type="datetime-local" value={form.triggerTime || ''} onChange={(e) => update({ triggerTime: e.target.value })} />
+          <input aria-label="单次触发时间" className="task-form-input" type="datetime-local" value={form.triggerTime || ''} onChange={(e) => update({ triggerTime: e.target.value })} />
         </div>
       )}
       {(form.triggerType === 'daily' || form.triggerType === 'weekly') && (
         <div className="task-form-row">
           <span className="task-form-label">时间</span>
-          <input className="task-form-input" type="time" value={form.triggerTime || '09:00'} onChange={(e) => update({ triggerTime: e.target.value })} />
+          <input aria-label="每日或每周触发时间" className="task-form-input" type="time" value={form.triggerTime || '09:00'} onChange={(e) => update({ triggerTime: e.target.value })} />
         </div>
       )}
       {form.triggerType === 'weekly' && (
@@ -229,7 +250,7 @@ function TaskForm({ initial, onSave, onCancel, isEdit }: TaskFormProps) {
           <span className="task-form-label">星期</span>
           <div className="task-day-picker">
             {DAY_LABELS.map((label, i) => (
-              <button key={i} className={`task-day-btn ${(form.triggerDays || []).includes(i) ? 'selected' : ''}`} onClick={() => toggleDay(i)}>
+              <button type="button" key={i} aria-label={`星期${label}`} aria-pressed={(form.triggerDays || []).includes(i)} className={`task-day-btn ${(form.triggerDays || []).includes(i) ? 'selected' : ''}`} onClick={() => toggleDay(i)}>
                 {label}
               </button>
             ))}
@@ -239,20 +260,20 @@ function TaskForm({ initial, onSave, onCancel, isEdit }: TaskFormProps) {
       {form.triggerType === 'interval' && (
         <div className="task-form-row">
           <span className="task-form-label">间隔(秒)</span>
-          <input className="task-form-input" type="number" min={10} value={form.triggerInterval || 3600} onChange={(e) => update({ triggerInterval: Number(e.target.value) })} />
+          <input aria-label="触发间隔秒数" className="task-form-input" type="number" min={10} max={31536000} value={form.triggerInterval || 3600} onChange={(e) => update({ triggerInterval: Number(e.target.value) })} />
         </div>
       )}
 
       <div className="task-form-section">通知</div>
       <div className="task-form-check">
-        <input type="checkbox" id="notify-enabled" checked={form.notify.enabled} onChange={(e) => updateNotify({ enabled: e.target.checked })} />
-        <label htmlFor="notify-enabled">启用通知</label>
+        <input type="checkbox" id={`${formId}-notify-enabled`} checked={form.notify.enabled} onChange={(e) => updateNotify({ enabled: e.target.checked })} />
+        <label htmlFor={`${formId}-notify-enabled`}>启用通知</label>
       </div>
       {form.notify.enabled && (
         <>
           <div className="task-form-row" style={{ marginTop: 4 }}>
             <span className="task-form-label">渠道</span>
-            <select className="task-form-select" value={form.notify.channel} onChange={(e) => updateNotify({ channel: e.target.value as any })}>
+            <select aria-label="通知渠道" className="task-form-select" value={form.notify.channel} onChange={(e) => updateNotify({ channel: e.target.value as any })}>
               <option value="qq">QQ Bot</option>
               <option value="custom">自定义 API</option>
             </select>
@@ -261,14 +282,14 @@ function TaskForm({ initial, onSave, onCancel, isEdit }: TaskFormProps) {
             <>
               <div className="task-form-row">
                 <span className="task-form-label">类型</span>
-                <select className="task-form-select" value={form.notify.qqTargetType || 'group'} onChange={(e) => updateNotify({ qqTargetType: e.target.value as any })}>
+                <select aria-label="通知 QQ 类型" className="task-form-select" value={form.notify.qqTargetType || 'group'} onChange={(e) => updateNotify({ qqTargetType: e.target.value as any })}>
                   <option value="group">群聊</option>
                   <option value="private">好友</option>
                 </select>
               </div>
               <div className="task-form-row">
                 <span className="task-form-label">目标 ID</span>
-                <input className="task-form-input" value={form.notify.qqTargetId || ''} onChange={(e) => updateNotify({ qqTargetId: e.target.value })} placeholder="群号或 QQ 号" />
+                <input aria-label="通知 QQ 目标 ID" className="task-form-input" value={form.notify.qqTargetId || ''} onChange={(e) => updateNotify({ qqTargetId: e.target.value })} placeholder="群号或 QQ 号" />
               </div>
             </>
           )}
@@ -276,36 +297,36 @@ function TaskForm({ initial, onSave, onCancel, isEdit }: TaskFormProps) {
             <>
               <div className="task-form-row">
                 <span className="task-form-label">URL</span>
-                <input className="task-form-input" value={form.notify.customUrl || ''} onChange={(e) => updateNotify({ customUrl: e.target.value })} placeholder="https://..." />
+                <input aria-label="通知接口 URL" className="task-form-input" value={form.notify.customUrl || ''} onChange={(e) => updateNotify({ customUrl: e.target.value })} placeholder="https://..." />
               </div>
               <div className="task-form-row">
                 <span className="task-form-label">方法</span>
-                <select className="task-form-select" value={form.notify.customMethod || 'POST'} onChange={(e) => updateNotify({ customMethod: e.target.value as any })}>
+                <select aria-label="通知请求方法" className="task-form-select" value={form.notify.customMethod || 'POST'} onChange={(e) => updateNotify({ customMethod: e.target.value as any })}>
                   <option value="POST">POST</option>
                   <option value="GET">GET</option>
                 </select>
               </div>
               <div className="task-form-row">
                 <span className="task-form-label">Headers</span>
-                <input className="task-form-input" value={form.notify.customHeaders || ''} onChange={(e) => updateNotify({ customHeaders: e.target.value })} placeholder='{"Authorization":"..."}' />
+                <input aria-label="通知请求头" className="task-form-input" value={form.notify.customHeaders || ''} onChange={(e) => updateNotify({ customHeaders: e.target.value })} placeholder='{"Authorization":"..."}' />
               </div>
               <div className="task-form-row" style={{ alignItems: 'flex-start' }}>
                 <span className="task-form-label">Body</span>
-                <textarea className="task-form-textarea" value={form.notify.customBodyTemplate || ''} onChange={(e) => updateNotify({ customBodyTemplate: e.target.value })} placeholder={'{{task}} {{status}} {{time}} {{message}}'} rows={3} />
+                <textarea aria-label="通知请求体模板" className="task-form-textarea" value={form.notify.customBodyTemplate || ''} onChange={(e) => updateNotify({ customBodyTemplate: e.target.value })} placeholder={'{{task}} {{status}} {{time}} {{message}}'} rows={3} />
               </div>
             </>
           )}
           <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
             <div className="task-form-check">
-              <input type="checkbox" checked={form.notify.onStart ?? true} onChange={(e) => updateNotify({ onStart: e.target.checked })} />
+              <input aria-label="任务启动时通知" type="checkbox" checked={form.notify.onStart ?? true} onChange={(e) => updateNotify({ onStart: e.target.checked })} />
               <label style={{ fontSize: 9, color: '#6aacce' }}>启动</label>
             </div>
             <div className="task-form-check">
-              <input type="checkbox" checked={form.notify.onSuccess ?? true} onChange={(e) => updateNotify({ onSuccess: e.target.checked })} />
+              <input aria-label="任务成功时通知" type="checkbox" checked={form.notify.onSuccess ?? true} onChange={(e) => updateNotify({ onSuccess: e.target.checked })} />
               <label style={{ fontSize: 9, color: '#6aacce' }}>成功</label>
             </div>
             <div className="task-form-check">
-              <input type="checkbox" checked={form.notify.onError ?? true} onChange={(e) => updateNotify({ onError: e.target.checked })} />
+              <input aria-label="任务失败时通知" type="checkbox" checked={form.notify.onError ?? true} onChange={(e) => updateNotify({ onError: e.target.checked })} />
               <label style={{ fontSize: 9, color: '#6aacce' }}>失败</label>
             </div>
           </div>
@@ -314,17 +335,17 @@ function TaskForm({ initial, onSave, onCancel, isEdit }: TaskFormProps) {
 
       <div className="task-form-section">联动</div>
       <div className="task-form-check">
-        <input type="checkbox" id="sync-cal" checked={form.syncToCalendar ?? false} onChange={(e) => update({ syncToCalendar: e.target.checked })} />
-        <label htmlFor="sync-cal">同步到日程磁贴</label>
+        <input type="checkbox" id={`${formId}-sync-cal`} checked={form.syncToCalendar ?? false} onChange={(e) => update({ syncToCalendar: e.target.checked })} />
+        <label htmlFor={`${formId}-sync-cal`}>同步到日程磁贴</label>
       </div>
       <div className="task-form-check">
-        <input type="checkbox" id="sync-lnk" checked={form.syncToLauncher ?? false} onChange={(e) => update({ syncToLauncher: e.target.checked })} />
-        <label htmlFor="sync-lnk">同步到快捷启动磁贴</label>
+        <input type="checkbox" id={`${formId}-sync-lnk`} checked={form.syncToLauncher ?? false} onChange={(e) => update({ syncToLauncher: e.target.checked })} />
+        <label htmlFor={`${formId}-sync-lnk`}>同步到快捷启动磁贴</label>
       </div>
 
       <div className="task-form-actions">
-        <button className="task-form-btn secondary" onClick={onCancel}>取消</button>
-        <button className="task-form-btn primary" onClick={() => { if (form.name.trim() && form.target.trim()) onSave(form); }} disabled={!form.name.trim() || !form.target.trim()}>
+        <button type="button" className="task-form-btn secondary" onClick={onCancel}>取消</button>
+        <button type="button" className="task-form-btn primary" onClick={() => { if (form.name.trim() && form.target.trim()) onSave(form); }} disabled={!form.name.trim() || !form.target.trim()}>
           {isEdit ? '保存' : '添加'}
         </button>
       </div>
@@ -373,11 +394,11 @@ function TaskSchedulerWidget({ widgetId, settings, onSettingsChange }: {
   const toggleScheduler = useCallback(async () => {
     if (!window.electronAPI) return;
     if (schedulerActive) {
-      await window.electronAPI.stopScheduler(widgetId);
-      setSchedulerActive(false);
+      const result = await window.electronAPI.stopScheduler(widgetId);
+      if (result?.success) setSchedulerActive(false);
     } else {
-      await window.electronAPI.startScheduler({ ownerId: widgetId, tasks: tasksRef.current });
-      setSchedulerActive(true);
+      const result = await window.electronAPI.startScheduler({ ownerId: widgetId, tasks: tasksRef.current });
+      setSchedulerActive(Boolean(result?.success));
     }
   }, [schedulerActive, widgetId]);
 
@@ -385,7 +406,7 @@ function TaskSchedulerWidget({ widgetId, settings, onSettingsChange }: {
   useEffect(() => {
     if (!window.electronAPI?.startScheduler) return;
     if (tasks.length > 0) {
-      window.electronAPI.startScheduler({ ownerId: widgetId, tasks }).then(() => setSchedulerActive(true));
+      window.electronAPI.startScheduler({ ownerId: widgetId, tasks }).then((result) => setSchedulerActive(Boolean(result?.success)));
     }
     return () => {
       window.electronAPI?.stopScheduler(widgetId);
@@ -547,17 +568,17 @@ function TaskSchedulerWidget({ widgetId, settings, onSettingsChange }: {
           </span>
         </div>
         <div className="task-header-actions">
-          <button className="task-icon-btn" onClick={toggleScheduler} title={schedulerActive ? '停止调度' : '启动调度'}>
+          <button type="button" className="task-icon-btn" onClick={toggleScheduler} title={schedulerActive ? '停止调度' : '启动调度'} aria-label={schedulerActive ? '停止调度' : '启动调度'}>
             {schedulerActive ? '⏸' : '▶'}
           </button>
-          <button className="task-icon-btn" onClick={() => { setEditingTask(null); setFormVisible(true); }} title="添加任务">+</button>
+          <button type="button" className="task-icon-btn" onClick={() => { setEditingTask(null); setFormVisible(true); }} title="添加任务" aria-label="添加任务">+</button>
         </div>
       </div>
 
       {/* 视图切换 */}
       <div className="task-tabs">
-        <button className={`task-tab ${view === 'tasks' ? 'active' : ''}`} onClick={() => setView('tasks')}>任务</button>
-        <button className={`task-tab ${view === 'logs' ? 'active' : ''}`} onClick={() => setView('logs')}>日志</button>
+        <button type="button" className={`task-tab ${view === 'tasks' ? 'active' : ''}`} aria-pressed={view === 'tasks'} onClick={() => setView('tasks')}>任务</button>
+        <button type="button" className={`task-tab ${view === 'logs' ? 'active' : ''}`} aria-pressed={view === 'logs'} onClick={() => setView('logs')}>日志</button>
       </div>
 
       {/* 任务列表 */}
@@ -581,15 +602,15 @@ function TaskSchedulerWidget({ widgetId, settings, onSettingsChange }: {
                 </div>
                 <div className="task-item-actions">
                   {task.status === 'running' ? (
-                    <button className="task-item-btn danger" onClick={() => handleKill(task.id)} title="终止">⏹</button>
+                    <button type="button" className="task-item-btn danger" onClick={() => handleKill(task.id)} title="终止" aria-label={`终止任务：${task.name}`}>⏹</button>
                   ) : (
-                    <button className="task-item-btn" onClick={() => handleRunNow(task.id)} title="立即执行">▶</button>
+                    <button type="button" className="task-item-btn" onClick={() => handleRunNow(task.id)} title="立即执行" aria-label={`立即执行任务：${task.name}`}>▶</button>
                   )}
-                  <button className="task-item-btn" onClick={() => toggleTaskEnabled(task.id)} title={task.enabled ? '禁用' : '启用'}>
+                  <button type="button" className="task-item-btn" onClick={() => toggleTaskEnabled(task.id)} title={task.enabled ? '禁用' : '启用'} aria-label={`${task.enabled ? '禁用' : '启用'}任务：${task.name}`}>
                     {task.enabled ? '⏸' : '▶'}
                   </button>
-                  <button className="task-item-btn" onClick={() => { setEditingTask(task); setFormVisible(true); }} title="编辑">✎</button>
-                  <button className="task-item-btn danger" onClick={() => handleDeleteTask(task.id)} title="删除">✕</button>
+                  <button type="button" className="task-item-btn" onClick={() => { setEditingTask(task); setFormVisible(true); }} title="编辑" aria-label={`编辑任务：${task.name}`}>✎</button>
+                  <button type="button" className="task-item-btn danger" onClick={() => handleDeleteTask(task.id)} title="删除" aria-label={`删除任务：${task.name}`}>✕</button>
                 </div>
               </div>
             ))

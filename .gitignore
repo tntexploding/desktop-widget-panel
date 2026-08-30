@@ -45,4 +45,5 @@ release/
 
 # Misc
 .cache/
+.playwright-cli/
 *.bak

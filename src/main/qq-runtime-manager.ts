@@ -87,6 +87,17 @@ export function validateQQRuntimeMutationConfig(config: QQRuntimeConfig): string
   if (!normalizeLoopbackHost(config.astrBot.healthHost)) {
     errors.push('AstrBot 健康检查只允许本机回环地址');
   }
+  if (!Number.isInteger(config.astrBot.healthPort) || config.astrBot.healthPort < 1 || config.astrBot.healthPort > 65535) {
+    errors.push('AstrBot 健康检查端口必须在 1–65535 之间');
+  }
+  for (const [label, timeout] of [
+    ['AstrBot', config.astrBot.startupTimeoutMs],
+    ['NapCat', config.napCat.startupTimeoutMs],
+  ] as const) {
+    if (!Number.isFinite(timeout) || timeout < 5000 || timeout > 180000) {
+      errors.push(`${label} 启动超时必须在 5000–180000 毫秒之间`);
+    }
+  }
   return [...new Set(errors)];
 }
 
@@ -186,6 +197,8 @@ function launchDetached(executable: string, args: string[], cwd: string, visible
 
 function parseQuickLoginAccount(scriptPath: string): string {
   if (!fs.existsSync(scriptPath)) throw new Error(`NapCat 快速登录脚本不存在：${scriptPath}`);
+  const stat = fs.statSync(scriptPath);
+  if (!stat.isFile() || stat.size > 256 * 1024) throw new Error('NapCat 快速登录脚本必须是 256 KB 以内的普通文件');
   const content = fs.readFileSync(scriptPath, 'utf8');
   const match = content.match(/NapCatWinBootMain\.exe"?\s+(\d{5,})/i);
   if (!match) throw new Error('无法从 NapCat 快速登录脚本读取本地账号参数');
@@ -193,6 +206,8 @@ function parseQuickLoginAccount(scriptPath: string): string {
 }
 
 function parseJsonFile(filePath: string): any {
+  const stat = fs.statSync(filePath);
+  if (!stat.isFile() || stat.size > 1024 * 1024) throw new Error('OneBot 配置必须是 1 MB 以内的普通 JSON 文件');
   return JSON.parse(fs.readFileSync(filePath, 'utf8').replace(/^\uFEFF/, ''));
 }
 
@@ -214,7 +229,15 @@ function oneBotHealth(connection: ManagedNapCatConnection, timeout = 1500): Prom
         },
       }, (response) => {
         let body = '';
-        response.on('data', (chunk) => { body += chunk; });
+        let receivedBytes = 0;
+        response.on('data', (chunk: Buffer) => {
+          receivedBytes += chunk.length;
+          if (receivedBytes > 1024 * 1024) {
+            request.destroy(new Error('OneBot 健康检查响应超过 1 MB'));
+            return;
+          }
+          body += chunk.toString('utf8');
+        });
         response.on('end', () => {
           try {
             const parsed = JSON.parse(body);
@@ -294,7 +317,8 @@ export class QQRuntimeManager extends EventEmitter {
           if (right.name === preferredConfigName) return 1;
         }
         return right.mtime - left.mtime;
-      });
+      })
+      .slice(0, 100);
 
     for (const candidate of candidates) {
       try {

@@ -21,6 +21,7 @@ import type {
   NormalizedGroupMessage,
   QQMessageLike,
 } from './aggregation-engine';
+import { truncateText } from './security-policy';
 
 export type AggregationGroupFetcher = (groupId: number, count: number) => Promise<QQMessageLike[]>;
 
@@ -32,6 +33,10 @@ interface PersistedAggregationState {
   lastSyncAt?: string;
 }
 
+const MAX_STATE_BYTES = 25 * 1024 * 1024;
+const MAX_CONFIGURED_GROUPS = 20;
+const UNSAFE_MAP_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
+
 function clamp(value: number, minimum: number, maximum: number): number {
   return Math.min(maximum, Math.max(minimum, value));
 }
@@ -42,6 +47,11 @@ function emptyFeedback(): AggregationFeedbackState {
 
 function isValidGroupId(value: string): boolean {
   return /^\d{5,15}$/.test(value) && Number.isSafeInteger(Number(value));
+}
+
+function displayGroupName(group: InformationAggregationGroupConfig): string {
+  const name = typeof group.name === 'string' ? group.name.trim().slice(0, 120) : '';
+  return name || `群 ${String(group.id).slice(0, 20)}`;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -72,6 +82,7 @@ function persistedFeedback(value: unknown): AggregationFeedbackState {
   if (!isRecord(value)) return result;
   if (isRecord(value.topics)) {
     for (const [topicId, entry] of Object.entries(value.topics).slice(0, 5000)) {
+      if (UNSAFE_MAP_KEYS.has(topicId)) continue;
       if (!isRecord(entry) || (entry.value !== 'interested' && entry.value !== 'ignored')) continue;
       const updatedAt = new Date(String(entry.updatedAt || ''));
       result.topics[topicId.slice(0, 256)] = {
@@ -82,6 +93,7 @@ function persistedFeedback(value: unknown): AggregationFeedbackState {
   }
   if (isRecord(value.learnedKeywordWeights)) {
     for (const [keyword, rawWeight] of Object.entries(value.learnedKeywordWeights).slice(0, 1000)) {
+      if (UNSAFE_MAP_KEYS.has(keyword)) continue;
       const weight = Number(rawWeight);
       if (!keyword.trim() || !Number.isFinite(weight)) continue;
       result.learnedKeywordWeights[keyword.slice(0, 100)] = clamp(weight, -5, 5);
@@ -123,14 +135,17 @@ export class InformationAggregationService extends EventEmitter {
 
   private activeGroups(): InformationAggregationGroupConfig[] {
     if (!this.config?.enabled) return [];
-    return (this.config.groups || []).filter((group) => group.enabled !== false && isValidGroupId(String(group.id)));
+    return (this.config.groups || [])
+      .filter((group) => group.enabled !== false && isValidGroupId(String(group.id)))
+      .slice(0, MAX_CONFIGURED_GROUPS);
   }
 
   private initializeGroupStates(): void {
-    for (const group of this.config?.groups || []) {
-      this.groupStates.set(String(group.id), {
-        id: String(group.id),
-        name: group.name || `群 ${group.id}`,
+    for (const group of (this.config?.groups || []).slice(0, MAX_CONFIGURED_GROUPS)) {
+      const groupId = String(group.id).slice(0, 64);
+      this.groupStates.set(groupId, {
+        id: groupId,
+        name: displayGroupName(group),
         enabled: group.enabled !== false,
         priority: Number(group.priority) || 1,
         state: 'idle',
@@ -142,7 +157,7 @@ export class InformationAggregationService extends EventEmitter {
   private loadPersistedState(): void {
     if (!fs.existsSync(this.statePath)) return;
     try {
-      if (fs.statSync(this.statePath).size > 25 * 1024 * 1024) {
+      if (fs.statSync(this.statePath).size > MAX_STATE_BYTES) {
         throw new Error('缓存文件超过 25 MB 限制');
       }
       const parsed = JSON.parse(fs.readFileSync(this.statePath, 'utf8').replace(/^\uFEFF/, '')) as Partial<PersistedAggregationState>;
@@ -155,9 +170,11 @@ export class InformationAggregationService extends EventEmitter {
         }
       }
       if (isRecord(parsed.cursors)) {
-        this.cursors = Object.fromEntries(Object.entries(parsed.cursors).flatMap(([groupId, cursor]) => {
-          if (!isRecord(cursor) || typeof cursor.messageId !== 'string' || typeof cursor.sentAt !== 'string') return [];
-          return [[groupId, { messageId: cursor.messageId, sentAt: cursor.sentAt }]];
+        this.cursors = Object.fromEntries(Object.entries(parsed.cursors).slice(0, 100).flatMap(([groupId, cursor]) => {
+          if (UNSAFE_MAP_KEYS.has(groupId) || !isValidGroupId(groupId)
+            || !isRecord(cursor) || typeof cursor.messageId !== 'string' || typeof cursor.sentAt !== 'string'
+            || !Number.isFinite(new Date(cursor.sentAt).getTime())) return [];
+          return [[groupId, { messageId: cursor.messageId.slice(0, 128), sentAt: new Date(cursor.sentAt).toISOString() }]];
         }));
       }
       this.feedback = persistedFeedback(parsed.feedback);
@@ -170,16 +187,27 @@ export class InformationAggregationService extends EventEmitter {
   private persistState(): void {
     try {
       fs.mkdirSync(path.dirname(this.statePath), { recursive: true });
-      const persisted: PersistedAggregationState = {
-        version: 1,
-        messages: this.messages,
-        cursors: this.cursors,
-        feedback: this.feedback,
-        lastSyncAt: this.lastSyncAt,
-      };
+      let messages = this.messages;
+      let persisted: PersistedAggregationState;
+      let serialized = '';
+      for (let attempt = 0; attempt < 12; attempt += 1) {
+        persisted = { version: 1, messages, cursors: this.cursors, feedback: this.feedback, lastSyncAt: this.lastSyncAt };
+        serialized = JSON.stringify(persisted, null, 2);
+        if (Buffer.byteLength(serialized, 'utf8') <= MAX_STATE_BYTES) break;
+        if (messages.length === 0) throw new Error('聚合状态元数据超过 25 MB 限制');
+        const keepCount = Math.floor(messages.length * 0.75);
+        messages = keepCount > 0 ? messages.slice(-keepCount) : [];
+      }
+      if (Buffer.byteLength(serialized, 'utf8') > MAX_STATE_BYTES) throw new Error('聚合状态超过 25 MB 限制');
+      if (messages.length !== this.messages.length) {
+        const removed = this.messages.length - messages.length;
+        this.messages = messages;
+        this.persistenceWarning = `本地聚合缓存达到 25 MB 上限，已清理最早的 ${removed} 条消息`;
+        this.rebuildTopics(new Date());
+      }
       const temporaryPath = `${this.statePath}.${process.pid}.tmp`;
       try {
-        fs.writeFileSync(temporaryPath, JSON.stringify(persisted, null, 2), 'utf8');
+        fs.writeFileSync(temporaryPath, serialized, { encoding: 'utf8', mode: 0o600 });
         try {
           fs.renameSync(temporaryPath, this.statePath);
         } catch (error: any) {
@@ -251,13 +279,13 @@ export class InformationAggregationService extends EventEmitter {
   }
 
   private refreshGroupCounters(): void {
-    for (const group of this.config?.groups || []) {
+    for (const group of (this.config?.groups || []).slice(0, MAX_CONFIGURED_GROUPS)) {
       const groupId = String(group.id);
       const retained = this.messages.filter((message) => message.groupId === groupId);
       const current = this.groupStates.get(groupId);
       this.groupStates.set(groupId, {
         id: groupId,
-        name: group.name || `群 ${groupId}`,
+        name: displayGroupName(group),
         enabled: group.enabled !== false,
         priority: Number(group.priority) || 1,
         state: current?.state || 'idle',
@@ -336,19 +364,19 @@ export class InformationAggregationService extends EventEmitter {
         const current = this.groupStates.get(groupId);
         this.groupStates.set(groupId, {
           id: groupId,
-          name: group.name || `群 ${groupId}`,
+          name: displayGroupName(group),
           enabled: true,
           priority: Number(group.priority) || 1,
           state: 'ready',
           retainedMessages: current?.retainedMessages || 0,
         });
       } catch (error: any) {
-        const errorMessage = error?.message || '读取失败';
-        failures.push(`${group.name || groupId}：${errorMessage}`);
+        const errorMessage = truncateText(error?.message || '读取失败', 500);
+        failures.push(`${displayGroupName(group)}：${errorMessage}`);
         const current = this.groupStates.get(groupId);
         this.groupStates.set(groupId, {
           id: groupId,
-          name: group.name || `群 ${groupId}`,
+          name: displayGroupName(group),
           enabled: true,
           priority: Number(group.priority) || 1,
           state: 'error',
@@ -413,7 +441,7 @@ export class InformationAggregationService extends EventEmitter {
       groups,
       topics,
       stats: {
-        configuredGroups: this.config?.groups?.length || 0,
+        configuredGroups: this.groupStates.size,
         activeGroups: this.activeGroups().length,
         retainedMessages: this.messages.length,
         visibleTopics: topics.length,

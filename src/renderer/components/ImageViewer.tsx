@@ -19,6 +19,10 @@ function ImageViewer({ src, originalUrl, onClose }: ImageViewerProps) {
   const [imgOffset, setImgOffset] = useState({ x: 0, y: 0 });
   const backdropRef = useRef<HTMLDivElement>(null);
   const windowRef = useRef<HTMLDivElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(document.activeElement instanceof HTMLElement ? document.activeElement : null);
+  const onCloseRef = useRef(onClose);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const dragRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(null);
   // 追踪是否正在拖拽图片（用于防止拖到外部时关闭窗口）
   const imgDraggingRef = useRef(false);
@@ -125,14 +129,24 @@ function ImageViewer({ src, originalUrl, onClose }: ImageViewerProps) {
     document.addEventListener('mouseup', onUp);
   }, [imgOffset, scale, clampOffset]);
 
-  // ESC to close
   useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
+  // ESC to close and return keyboard focus to the image that opened the viewer.
+  useEffect(() => {
+    const focusFrame = window.requestAnimationFrame(() => closeButtonRef.current?.focus());
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') onCloseRef.current();
     };
     window.addEventListener('keydown', handleKey);
-    return () => window.removeEventListener('keydown', handleKey);
-  }, [onClose]);
+    return () => {
+      window.cancelAnimationFrame(focusFrame);
+      window.removeEventListener('keydown', handleKey);
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      previousFocusRef.current?.focus();
+    };
+  }, []);
 
   // Scroll to zoom（缩放时同步限制偏移）
   const handleWheel = useCallback((e: React.WheelEvent) => {
@@ -172,10 +186,14 @@ function ImageViewer({ src, originalUrl, onClose }: ImageViewerProps) {
   }, [menuVisible]);
 
   // Show toast
-  const showToast = (msg: string) => {
+  const showToast = useCallback((msg: string) => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     setToast(msg);
-    setTimeout(() => setToast(''), 2000);
-  };
+    toastTimerRef.current = setTimeout(() => {
+      toastTimerRef.current = null;
+      setToast('');
+    }, 2000);
+  }, []);
 
   // Save image to disk
   const handleSave = useCallback(async () => {
@@ -199,7 +217,7 @@ function ImageViewer({ src, originalUrl, onClose }: ImageViewerProps) {
     } finally {
       setSaving(false);
     }
-  }, [src, originalUrl]);
+  }, [src, originalUrl, showToast]);
 
   // Open saved image in file explorer
   const handleOpenInExplorer = useCallback(async () => {
@@ -218,7 +236,7 @@ function ImageViewer({ src, originalUrl, onClose }: ImageViewerProps) {
     } catch {
       showToast('操作失败');
     }
-  }, [src, originalUrl]);
+  }, [src, originalUrl, showToast]);
 
   // Copy image to clipboard
   const handleCopy = useCallback(async () => {
@@ -233,7 +251,7 @@ function ImageViewer({ src, originalUrl, onClose }: ImageViewerProps) {
     } catch {
       showToast('复制失败');
     }
-  }, [src]);
+  }, [src, showToast]);
 
   // Reset zoom and pan
   const handleResetZoom = useCallback(() => {
@@ -251,6 +269,9 @@ function ImageViewer({ src, originalUrl, onClose }: ImageViewerProps) {
       <div
         className="image-viewer-window"
         ref={windowRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="image-viewer-title"
         style={position ? { position: 'fixed', left: position.x, top: position.y, margin: 0 } : undefined}
         onContextMenu={handleContextMenu}
         onClick={(e) => e.stopPropagation()}
@@ -258,8 +279,8 @@ function ImageViewer({ src, originalUrl, onClose }: ImageViewerProps) {
       >
         {/* 标题栏（可拖拽） */}
         <div className="image-viewer-header" onMouseDown={handleDragStart}>
-          <span className="image-viewer-title">图片预览</span>
-          <button className="image-viewer-close" onClick={onClose} onMouseDown={(e) => e.stopPropagation()}>✕</button>
+          <span className="image-viewer-title" id="image-viewer-title">图片预览</span>
+          <button ref={closeButtonRef} type="button" className="image-viewer-close" aria-label="关闭图片预览" onClick={onClose} onMouseDown={(e) => e.stopPropagation()}>✕</button>
         </div>
 
         {/* 图片区域 */}
@@ -268,7 +289,7 @@ function ImageViewer({ src, originalUrl, onClose }: ImageViewerProps) {
             ref={imgRef}
             className="image-viewer-img"
             src={src}
-            alt=""
+            alt="QQ 消息图片预览"
             style={{ transform: `translate(${imgOffset.x}px, ${imgOffset.y}px) scale(${scale})` }}
             draggable={false}
             onMouseDown={handleImgDragStart}
@@ -277,39 +298,41 @@ function ImageViewer({ src, originalUrl, onClose }: ImageViewerProps) {
 
         {/* 底部状态栏 */}
         <div className="image-viewer-footer">
-          <span className="image-viewer-zoom">{Math.round(scale * 100)}%</span>
+          <span className="image-viewer-zoom" aria-live="polite">{Math.round(scale * 100)}%</span>
           <div className="image-viewer-actions">
-            <button className="image-viewer-action-btn" onClick={handleCopy}>📋 复制</button>
-            <button className="image-viewer-action-btn" onClick={handleSave} disabled={saving}>💾 保存</button>
-            <button className="image-viewer-action-btn" onClick={handleOpenInExplorer}>📂 保存并打开</button>
+            <button type="button" className="image-viewer-action-btn" onClick={handleCopy}>📋 复制</button>
+            <button type="button" className="image-viewer-action-btn" onClick={handleSave} disabled={saving}>💾 保存</button>
+            <button type="button" className="image-viewer-action-btn" onClick={handleOpenInExplorer}>📂 保存并打开</button>
           </div>
         </div>
 
         {/* Toast */}
-        {toast && <div className="image-viewer-toast">{toast}</div>}
+        {toast && <div className="image-viewer-toast" role="status" aria-live="polite">{toast}</div>}
       </div>
 
       {/* 右键菜单 */}
       {menuVisible && (
         <div
           className="image-viewer-menu"
+          role="menu"
+          aria-label="图片操作"
           style={{ left: menuPos.x, top: menuPos.y }}
           onMouseDown={(e) => e.stopPropagation()}
         >
-          <button className="image-viewer-menu-item" onClick={handleSave} disabled={saving}>
+          <button type="button" role="menuitem" className="image-viewer-menu-item" onClick={handleSave} disabled={saving}>
             💾 保存原图
           </button>
-          <button className="image-viewer-menu-item" onClick={handleOpenInExplorer}>
+          <button type="button" role="menuitem" className="image-viewer-menu-item" onClick={handleOpenInExplorer}>
             📂 保存并打开所在文件夹
           </button>
-          <button className="image-viewer-menu-item" onClick={handleCopy}>
+          <button type="button" role="menuitem" className="image-viewer-menu-item" onClick={handleCopy}>
             📋 复制到剪贴板
           </button>
-          <div className="image-viewer-menu-divider" />
-          <button className="image-viewer-menu-item" onClick={handleResetZoom}>
+          <div className="image-viewer-menu-divider" role="separator" />
+          <button type="button" role="menuitem" className="image-viewer-menu-item" onClick={handleResetZoom}>
             🔍 重置缩放
           </button>
-          <button className="image-viewer-menu-item" onClick={onClose}>
+          <button type="button" role="menuitem" className="image-viewer-menu-item" onClick={onClose}>
             ✕ 关闭
           </button>
         </div>

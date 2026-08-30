@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useId, useMemo, useRef } from 'react';
 import { WidgetSettings } from '../../shared/types';
 import './CalendarWidget.css';
 
@@ -398,7 +398,7 @@ function DateTimePicker({ value, onChange, label }: DateTimePickerProps) {
     return (
       <div className="cal-form-row">
         <span className="cal-form-label">{label}</span>
-        <button className="cal-form-input cal-dt-display" onClick={() => setOpen(true)}>{displayStr}</button>
+        <button type="button" className="cal-form-input cal-dt-display" aria-label={`${label}时间：${displayStr}`} onClick={() => setOpen(true)}>{displayStr}</button>
       </div>
     );
   }
@@ -410,48 +410,48 @@ function DateTimePicker({ value, onChange, label }: DateTimePickerProps) {
         <div className="cal-dt-field">
           <span className="cal-dt-label">年</span>
           <div className="cal-dt-spinner">
-            <button className="cal-dt-arrow" onClick={() => setYear((v) => v - 1)}>▲</button>
-            <input className="cal-dt-num" value={year} onChange={(e) => clampNum(e.target.value, 2000, 2099, setYear)} />
-            <button className="cal-dt-arrow" onClick={() => setYear((v) => v + 1)}>▼</button>
+            <button type="button" aria-label="上一年" className="cal-dt-arrow" onClick={() => setYear((v) => v - 1)}>▲</button>
+            <input aria-label="年份" inputMode="numeric" className="cal-dt-num" value={year} onChange={(e) => clampNum(e.target.value, 2000, 2099, setYear)} />
+            <button type="button" aria-label="下一年" className="cal-dt-arrow" onClick={() => setYear((v) => v + 1)}>▼</button>
           </div>
         </div>
         <div className="cal-dt-field">
           <span className="cal-dt-label">月</span>
           <div className="cal-dt-spinner">
-            <button className="cal-dt-arrow" onClick={() => setMonth((v) => v <= 1 ? 12 : v - 1)}>▲</button>
-            <input className="cal-dt-num" value={pad(month)} onChange={(e) => clampNum(e.target.value, 1, 12, setMonth)} />
-            <button className="cal-dt-arrow" onClick={() => setMonth((v) => v >= 12 ? 1 : v + 1)}>▼</button>
+            <button type="button" aria-label="上一月" className="cal-dt-arrow" onClick={() => setMonth((v) => v <= 1 ? 12 : v - 1)}>▲</button>
+            <input aria-label="月份" inputMode="numeric" className="cal-dt-num" value={pad(month)} onChange={(e) => clampNum(e.target.value, 1, 12, setMonth)} />
+            <button type="button" aria-label="下一月" className="cal-dt-arrow" onClick={() => setMonth((v) => v >= 12 ? 1 : v + 1)}>▼</button>
           </div>
         </div>
         <div className="cal-dt-field">
           <span className="cal-dt-label">日</span>
           <div className="cal-dt-spinner">
-            <button className="cal-dt-arrow" onClick={() => setDay((v) => v <= 1 ? daysInMonth : v - 1)}>▲</button>
-            <input className="cal-dt-num" value={pad(day)} onChange={(e) => clampNum(e.target.value, 1, daysInMonth, setDay)} />
-            <button className="cal-dt-arrow" onClick={() => setDay((v) => v >= daysInMonth ? 1 : v + 1)}>▼</button>
+            <button type="button" aria-label="前一天" className="cal-dt-arrow" onClick={() => setDay((v) => v <= 1 ? daysInMonth : v - 1)}>▲</button>
+            <input aria-label="日期" inputMode="numeric" className="cal-dt-num" value={pad(day)} onChange={(e) => clampNum(e.target.value, 1, daysInMonth, setDay)} />
+            <button type="button" aria-label="后一天" className="cal-dt-arrow" onClick={() => setDay((v) => v >= daysInMonth ? 1 : v + 1)}>▼</button>
           </div>
         </div>
         <div className="cal-dt-sep">—</div>
         <div className="cal-dt-field">
           <span className="cal-dt-label">时</span>
           <div className="cal-dt-spinner">
-            <button className="cal-dt-arrow" onClick={() => setHour((v) => v <= 0 ? 23 : v - 1)}>▲</button>
-            <input className="cal-dt-num" value={pad(hour)} onChange={(e) => clampNum(e.target.value, 0, 23, setHour)} />
-            <button className="cal-dt-arrow" onClick={() => setHour((v) => v >= 23 ? 0 : v + 1)}>▼</button>
+            <button type="button" aria-label="前一小时" className="cal-dt-arrow" onClick={() => setHour((v) => v <= 0 ? 23 : v - 1)}>▲</button>
+            <input aria-label="小时" inputMode="numeric" className="cal-dt-num" value={pad(hour)} onChange={(e) => clampNum(e.target.value, 0, 23, setHour)} />
+            <button type="button" aria-label="后一小时" className="cal-dt-arrow" onClick={() => setHour((v) => v >= 23 ? 0 : v + 1)}>▼</button>
           </div>
         </div>
         <div className="cal-dt-field">
           <span className="cal-dt-label">分</span>
           <div className="cal-dt-spinner">
-            <button className="cal-dt-arrow" onClick={() => setMinute((v) => v <= 0 ? 59 : v - 5 < 0 ? 55 : v - 5)}>▲</button>
-            <input className="cal-dt-num" value={pad(minute)} onChange={(e) => clampNum(e.target.value, 0, 59, setMinute)} />
-            <button className="cal-dt-arrow" onClick={() => setMinute((v) => v >= 55 ? 0 : v + 5)}>▼</button>
+            <button type="button" aria-label="前五分钟" className="cal-dt-arrow" onClick={() => setMinute((v) => v <= 0 ? 59 : v - 5 < 0 ? 55 : v - 5)}>▲</button>
+            <input aria-label="分钟" inputMode="numeric" className="cal-dt-num" value={pad(minute)} onChange={(e) => clampNum(e.target.value, 0, 59, setMinute)} />
+            <button type="button" aria-label="后五分钟" className="cal-dt-arrow" onClick={() => setMinute((v) => v >= 55 ? 0 : v + 5)}>▼</button>
           </div>
         </div>
       </div>
       <div className="cal-dt-actions">
-        <button className="cal-form-btn secondary" onClick={() => setOpen(false)}>取消</button>
-        <button className="cal-form-btn primary" onClick={commit}>确定</button>
+        <button type="button" className="cal-form-btn secondary" onClick={() => setOpen(false)}>取消</button>
+        <button type="button" className="cal-form-btn primary" onClick={commit}>确定</button>
       </div>
     </div>
   );
@@ -467,28 +467,49 @@ interface EventFormProps {
 
 function EventForm({ initial, onSave, onCancel, isEdit }: EventFormProps) {
   const [form, setForm] = useState(initial || defaultForm());
+  const formId = useId();
+  const previousFocusRef = useRef<HTMLElement | null>(document.activeElement instanceof HTMLElement ? document.activeElement : null);
+  const onCancelRef = useRef(onCancel);
+  const titleInputRef = useRef<HTMLInputElement>(null);
   const update = (patch: Partial<typeof form>) => setForm((p) => ({ ...p, ...patch }));
 
+  useEffect(() => {
+    onCancelRef.current = onCancel;
+  }, [onCancel]);
+
+  useEffect(() => {
+    const focusFrame = window.requestAnimationFrame(() => titleInputRef.current?.focus());
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onCancelRef.current();
+    };
+    window.addEventListener('keydown', closeOnEscape);
+    return () => {
+      window.cancelAnimationFrame(focusFrame);
+      window.removeEventListener('keydown', closeOnEscape);
+      previousFocusRef.current?.focus();
+    };
+  }, []);
+
   return (
-    <div className="cal-form-overlay">
-      <div className="cal-form-title">{isEdit ? '编辑日程' : '添加日程'}</div>
+    <div className="cal-form-overlay" role="dialog" aria-modal="true" aria-labelledby={`${formId}-title`}>
+      <div className="cal-form-title" id={`${formId}-title`}>{isEdit ? '编辑日程' : '添加日程'}</div>
       <div className="cal-form-row">
         <span className="cal-form-label">标题</span>
-        <input className="cal-form-input" value={form.title} onChange={(e) => update({ title: e.target.value })} placeholder="日程标题" />
+        <input ref={titleInputRef} autoFocus aria-label="日程标题" className="cal-form-input" value={form.title} onChange={(e) => update({ title: e.target.value })} placeholder="日程标题" />
       </div>
       <div className="cal-form-row">
         <span className="cal-form-label">描述</span>
-        <input className="cal-form-input" value={form.description} onChange={(e) => update({ description: e.target.value })} placeholder="可选" />
+        <input aria-label="日程描述" className="cal-form-input" value={form.description} onChange={(e) => update({ description: e.target.value })} placeholder="可选" />
       </div>
       <DateTimePicker label="开始" value={form.start} onChange={(v) => update({ start: v })} />
       <DateTimePicker label="结束" value={form.end} onChange={(v) => update({ end: v })} />
       <div className="cal-form-row">
         <span className="cal-form-label">全天</span>
-        <input type="checkbox" checked={form.allDay} onChange={(e) => update({ allDay: e.target.checked })} />
+        <input aria-label="全天日程" type="checkbox" checked={form.allDay} onChange={(e) => update({ allDay: e.target.checked })} />
       </div>
       <div className="cal-form-row">
         <span className="cal-form-label">重复</span>
-        <select className="cal-form-input" value={form.recurrence} onChange={(e) => update({ recurrence: e.target.value as RecurrenceType })}>
+        <select aria-label="重复周期" className="cal-form-input" value={form.recurrence} onChange={(e) => update({ recurrence: e.target.value as RecurrenceType })}>
           {Object.entries(RECURRENCE_LABELS).map(([k, v]) => (
             <option key={k} value={k}>{v}</option>
           ))}
@@ -496,7 +517,7 @@ function EventForm({ initial, onSave, onCancel, isEdit }: EventFormProps) {
       </div>
       <div className="cal-form-row">
         <span className="cal-form-label">提醒</span>
-        <select className="cal-form-input" value={form.reminder} onChange={(e) => update({ reminder: Number(e.target.value) })}>
+        <select aria-label="提醒时间" className="cal-form-input" value={form.reminder} onChange={(e) => update({ reminder: Number(e.target.value) })}>
           {REMINDER_OPTIONS.map((opt) => (
             <option key={opt.value} value={opt.value}>{opt.label}</option>
           ))}
@@ -506,8 +527,11 @@ function EventForm({ initial, onSave, onCancel, isEdit }: EventFormProps) {
         <span className="cal-form-label">颜色</span>
         <div className="cal-color-options">
           {EVENT_COLORS.map((c) => (
-            <div
+            <button
+              type="button"
               key={c}
+              aria-label={`选择颜色 ${c}`}
+              aria-pressed={form.color === c}
               className={`cal-color-dot ${form.color === c ? 'selected' : ''}`}
               style={{ background: c }}
               onClick={() => update({ color: c })}
@@ -516,8 +540,8 @@ function EventForm({ initial, onSave, onCancel, isEdit }: EventFormProps) {
         </div>
       </div>
       <div className="cal-form-actions">
-        <button className="cal-form-btn secondary" onClick={onCancel}>取消</button>
-        <button className="cal-form-btn primary" onClick={() => { if (form.title.trim()) onSave(form); }} disabled={!form.title.trim()}>
+        <button type="button" className="cal-form-btn secondary" onClick={onCancel}>取消</button>
+        <button type="button" className="cal-form-btn primary" onClick={() => { if (form.title.trim()) onSave(form); }} disabled={!form.title.trim()}>
           {isEdit ? '保存' : '添加'}
         </button>
       </div>
@@ -727,16 +751,16 @@ function CalendarWidget({ settings, onSettingsChange }: CalendarWidgetProps) {
           </div>
         </div>
         <div className="cal-header-actions">
-          <button className="cal-icon-btn" title="添加日程" onClick={() => { setEditingEvent(null); setFormVisible(true); }}>+</button>
-          <button className="cal-icon-btn" title="导入 ICS" onClick={handleImportICS}>📥</button>
-          <button className="cal-icon-btn" title="导出 ICS" onClick={handleExportICS}>📤</button>
+          <button type="button" className="cal-icon-btn" title="添加日程" aria-label="添加日程" onClick={() => { setEditingEvent(null); setFormVisible(true); }}>+</button>
+          <button type="button" className="cal-icon-btn" title="导入 ICS" aria-label="导入 ICS" onClick={handleImportICS}>📥</button>
+          <button type="button" className="cal-icon-btn" title="导出 ICS" aria-label="导出 ICS" onClick={handleExportICS}>📤</button>
         </div>
       </div>
 
       {/* 视图切换 */}
       <div className="cal-tabs">
         {(['today', 'week', 'all'] as ViewMode[]).map((v) => (
-          <button key={v} className={`cal-tab ${view === v ? 'active' : ''}`} onClick={() => setView(v)}>
+          <button type="button" key={v} className={`cal-tab ${view === v ? 'active' : ''}`} aria-pressed={view === v} onClick={() => setView(v)}>
             {v === 'today' ? '今天' : v === 'week' ? '本周' : '全部'}
           </button>
         ))}
@@ -770,12 +794,12 @@ function CalendarWidget({ settings, onSettingsChange }: CalendarWidgetProps) {
                       </div>
                     </div>
                     <div className="cal-event-actions">
-                      <button className="cal-event-btn" title="编辑" onClick={() => {
+                      <button type="button" className="cal-event-btn" title="编辑" aria-label={`编辑日程：${evt.title}`} onClick={() => {
                         // 编辑原始事件
                         const original = events.find((e) => e.id === evt.id);
                         if (original) { setEditingEvent(original); setFormVisible(true); }
                       }}>✎</button>
-                      <button className="cal-event-btn delete" title="删除" onClick={() => handleDeleteEvent(evt.id)}>✕</button>
+                      <button type="button" className="cal-event-btn delete" title="删除" aria-label={`删除日程：${evt.title}`} onClick={() => handleDeleteEvent(evt.id)}>✕</button>
                     </div>
                   </div>
                 );

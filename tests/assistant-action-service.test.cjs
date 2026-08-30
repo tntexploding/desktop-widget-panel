@@ -103,6 +103,7 @@ test('assistant action service validates launch targets and ignores malformed pe
     assert.equal(snapshot.actions[0].title, '保留较新的事项');
     assert.match(snapshot.persistenceWarning, /已忽略 3 条/);
     assert.throws(() => service.createAction({ title: '危险链接', target: { type: 'url', value: 'javascript:alert(1)' } }), /HTTP\/HTTPS/);
+    assert.throws(() => service.createAction({ title: '带凭据链接', target: { type: 'url', value: 'https://user:pass@example.com/' } }), /HTTP\/HTTPS/);
     assert.throws(() => service.createAction({ title: '相对路径', target: { type: 'file', value: 'tools/app.exe' } }), /绝对路径/);
     const valid = service.createAction({ title: '学习视频', target: { type: 'url', value: 'https://www.bilibili.com/' } });
     assert.equal(valid.action.target.type, 'url');

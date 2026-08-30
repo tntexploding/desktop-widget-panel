@@ -23,6 +23,70 @@ const defaultSettings: ApiWidgetSettings = {
   fieldLabels: '',
 };
 
+const MAX_API_RESPONSE_BYTES = 2 * 1024 * 1024;
+const API_TIMEOUT_MS = 15_000;
+
+function normalizeApiUrl(value: string): string | null {
+  if (!value.trim() || value.length > 2048) return null;
+  try {
+    const parsed = new URL(value.trim());
+    const hostname = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+    const loopback = hostname === 'localhost' || hostname === '::1' || hostname === '127.0.0.1';
+    if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) return null;
+    if (parsed.protocol === 'http:' && !loopback) return null;
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
+function parseRequestHeaders(value: string): Record<string, string> {
+  if (!value) return {};
+  if (value.length > 16 * 1024) throw new Error('请求头超过 16 KB 限制');
+  const parsed = JSON.parse(value);
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || Object.keys(parsed).length > 64) {
+    throw new Error('请求头必须是 JSON 字符串对象');
+  }
+  const headers: Record<string, string> = {};
+  for (const [key, headerValue] of Object.entries(parsed)) {
+    if (!/^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,128}$/.test(key)
+      || ['host', 'content-length', 'transfer-encoding'].includes(key.toLowerCase())
+      || typeof headerValue !== 'string' || /[\r\n]/.test(headerValue) || headerValue.length > 4096) {
+      throw new Error(`请求头 ${key || '(空)'} 无效`);
+    }
+    headers[key] = headerValue;
+  }
+  return headers;
+}
+
+async function readJsonResponse(response: Response): Promise<unknown> {
+  const declaredLength = Number(response.headers.get('content-length'));
+  if (Number.isFinite(declaredLength) && declaredLength > MAX_API_RESPONSE_BYTES) {
+    throw new Error('API 响应超过 2 MB 限制');
+  }
+  if (!response.body) throw new Error('API 响应为空');
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > MAX_API_RESPONSE_BYTES) {
+      await reader.cancel();
+      throw new Error('API 响应超过 2 MB 限制');
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return JSON.parse(new TextDecoder().decode(bytes));
+}
+
 // 通过路径访问嵌套对象，如 "data.current.temp"
 function getByPath(obj: any, path: string): any {
   if (!path) return obj;
@@ -68,68 +132,81 @@ function ApiWidget({ settings }: { settings?: Partial<ApiWidgetSettings> }) {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [lastUpdate, setLastUpdate] = useState<Date | null>(null);
-  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
+    const requestUrl = normalizeApiUrl(config.url);
     if (!config.url) {
       setError('未配置 API 地址');
       setLoading(false);
       return;
     }
+    if (!requestUrl) {
+      setError('仅允许 HTTPS API；本机调试可使用 http://localhost 或 127.0.0.1');
+      setLoading(false);
+      return;
+    }
+
+    let active = true;
+    let controller: AbortController | null = null;
+    const interval = Math.max(5000, Math.min(3_600_000, Number(config.interval) || 30_000));
 
     const fetchData = async () => {
+      controller?.abort();
+      controller = new AbortController();
+      const timeout = window.setTimeout(() => controller?.abort(), API_TIMEOUT_MS);
       try {
-        // 构建请求选项
-        const opts: RequestInit = { method: config.method || 'GET' };
-
-        // 解析自定义请求头
-        if (config.headers) {
-          try {
-            opts.headers = JSON.parse(config.headers);
-          } catch {
-            // 忽略无效 JSON
-          }
-        }
+        const headers = parseRequestHeaders(config.headers || '');
+        const opts: RequestInit = { method: config.method === 'POST' ? 'POST' : 'GET', headers, signal: controller.signal };
 
         // POST 请求体
         if (config.method === 'POST' && config.body) {
+          if (config.body.length > 256 * 1024) throw new Error('请求体超过 256 KB 限制');
           opts.body = config.body;
-          if (!opts.headers || !(opts.headers as Record<string, string>)['Content-Type']) {
-            opts.headers = { ...opts.headers as Record<string, string>, 'Content-Type': 'application/json' };
+          if (!Object.keys(headers).some((key) => key.toLowerCase() === 'content-type')) {
+            headers['Content-Type'] = 'application/json';
           }
         }
 
-        const res = await fetch(config.url, opts);
+        const res = await fetch(requestUrl, opts);
         if (!res.ok) {
-          setError(`HTTP ${res.status} ${res.statusText}`);
+          if (active) setError(`HTTP ${res.status} ${res.statusText}`);
           return;
         }
 
-        let json = await res.json();
+        let json = await readJsonResponse(res);
 
         // 通过 dataPath 提取嵌套数据
         if (config.dataPath) {
           json = getByPath(json, config.dataPath);
           if (json === undefined) {
-            setError(`路径 "${config.dataPath}" 未找到数据`);
+            if (active) setError(`路径 "${config.dataPath}" 未找到数据`);
             return;
           }
         }
 
-        setData(json);
-        setError(null);
-        setLastUpdate(new Date());
+        if (active) {
+          setData(json);
+          setError(null);
+          setLastUpdate(new Date());
+        }
       } catch (e: any) {
-        setError(e.message || '请求失败');
+        if (active && e?.name !== 'AbortError') setError(e.message || '请求失败');
       } finally {
-        setLoading(false);
+        window.clearTimeout(timeout);
+        if (active) {
+          setLoading(false);
+          timerRef.current = setTimeout(fetchData, interval);
+        }
       }
     };
 
-    fetchData();
-    timerRef.current = setInterval(fetchData, config.interval);
+    setLoading(true);
+    void fetchData();
     return () => {
-      if (timerRef.current) clearInterval(timerRef.current);
+      active = false;
+      controller?.abort();
+      if (timerRef.current) clearTimeout(timerRef.current);
     };
   }, [config.url, config.interval, config.method, config.headers, config.body, config.dataPath]);
 

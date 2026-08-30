@@ -97,9 +97,23 @@ test('configuration draft normalization applies safe operating bounds', () => {
   const draft = createPersonalConfigDraft({ agenda: {} });
   draft.informationAggregation.pollIntervalMs = 100;
   draft.informationAggregation.retentionDays = 999;
+  draft.informationAggregation.groups = [
+    null,
+    ...Array.from({ length: 25 }, (_, index) => ({
+      id: `${12345000000 + index}${'9'.repeat(30)}`,
+      name: `群 ${index}${'名'.repeat(200)}`,
+      enabled: true,
+      priority: 999,
+    })),
+  ];
+  draft.informationAggregation.interests.positiveKeywords = Array.from(
+    { length: 120 },
+    (_, index) => `关键词-${index}-${'长'.repeat(120)}`,
+  );
   draft.qqRuntime.astrBot.healthPort = 99999;
+  draft.qqRuntime.astrBot.healthHost = 'h'.repeat(300);
   draft.briefRelay.enabled = true;
-  draft.briefRelay.endpoint = 'https://brief.example.test';
+  draft.briefRelay.endpoint = `https://brief.example.test/${'e'.repeat(3000)}`;
   draft.briefRelay.requestTimeoutMs = 999999;
   const normalized = normalizePersonalConfigDraft(draft, {
     agenda: {},
@@ -113,7 +127,15 @@ test('configuration draft normalization applies safe operating bounds', () => {
 
   assert.equal(normalized.informationAggregation.pollIntervalMs, 15000);
   assert.equal(normalized.informationAggregation.retentionDays, 90);
+  assert.equal(normalized.informationAggregation.groups.length, 20);
+  assert.equal(normalized.informationAggregation.groups[0].id.length, 20);
+  assert.equal(normalized.informationAggregation.groups[0].name.length, 120);
+  assert.equal(normalized.informationAggregation.groups[0].priority, 5);
+  assert.equal(normalized.informationAggregation.interests.positiveKeywords.length, 100);
+  assert.equal(normalized.informationAggregation.interests.positiveKeywords[0].length, 100);
   assert.equal(normalized.qqRuntime.astrBot.healthPort, 65535);
+  assert.equal(normalized.qqRuntime.astrBot.healthHost.length, 255);
+  assert.equal(normalized.briefRelay.endpoint.length, 2048);
   assert.equal(normalized.briefRelay.requestTimeoutMs, 60000);
   assert.equal(normalized.briefRelay.writeToken, 'preserved-write-token-01234567890123456789');
 });

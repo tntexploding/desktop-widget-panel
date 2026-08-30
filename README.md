@@ -121,7 +121,7 @@ desktop-widget-panel/
 │   └── renderer/
 │       ├── main.tsx                 # React 入口
 │       ├── App.tsx                  # 网格布局、磁贴管理和跨磁贴通信
-│       ├── plugin-runtime.ts        # 本地插件动态执行与注册
+│       ├── plugin-runtime.ts        # 本地插件协议模块导入与注册
 │       ├── components/
 │       │   ├── WidgetContainer.tsx  # 磁贴外壳和通用右键设置
 │       │   ├── ContextMenu.tsx      # 右键菜单和通用表单控件

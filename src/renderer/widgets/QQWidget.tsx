@@ -72,10 +72,20 @@ function ProxyImage({ url, onOpenViewer }: { url: string; onOpenViewer: (src: st
     <img
       className="qq-msg-image"
       src={src}
-      alt=""
+      alt="QQ 消息图片"
+      role="button"
+      tabIndex={0}
+      aria-label="打开 QQ 消息图片预览"
       onClick={(e) => {
         e.stopPropagation();
         onOpenViewer(src, url);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          e.stopPropagation();
+          onOpenViewer(src, url);
+        }
       }}
     />
   );
@@ -341,12 +351,14 @@ function QQWidget({ settings }: { settings?: Partial<QQWidgetSettings> }) {
       {/* 输入区域 */}
       <div className="qq-input-area">
         {showEmoji && (
-          <div className="qq-emoji-picker">
+          <div id="qq-emoji-picker" className="qq-emoji-picker" role="group" aria-label="选择表情">
             {EMOJI_LIST.map((emoji) => (
               <button
+                type="button"
                 key={emoji}
                 className="qq-emoji-item"
                 onClick={() => insertEmoji(emoji)}
+                aria-label={`插入表情 ${emoji}`}
               >
                 {emoji}
               </button>
@@ -354,9 +366,13 @@ function QQWidget({ settings }: { settings?: Partial<QQWidgetSettings> }) {
           </div>
         )}
         <button
+          type="button"
           className="qq-emoji-btn"
           onClick={() => setShowEmoji(!showEmoji)}
           title="表情"
+          aria-label="选择表情"
+          aria-expanded={showEmoji}
+          aria-controls="qq-emoji-picker"
         >
           😊
         </button>
@@ -368,8 +384,10 @@ function QQWidget({ settings }: { settings?: Partial<QQWidgetSettings> }) {
           onKeyDown={handleKeyDown}
           placeholder={isBotMode ? '输入消息...' : '切换到 Bot 后可发送'}
           disabled={!isBotMode}
+          aria-label="QQ 消息内容"
         />
         <button
+          type="button"
           className="qq-send-btn"
           onClick={handleSend}
           disabled={!inputText.trim() || sending || !isBotMode}

@@ -20,6 +20,9 @@ export function closeAllContextMenus() {
 
 function ContextMenu({ x, y, visible, onClose, children }: ContextMenuProps) {
   const menuRef = useRef<HTMLDivElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   // 调整位置，防止溢出屏幕
   const getPosition = useCallback(() => {
@@ -60,6 +63,30 @@ function ContextMenu({ x, y, visible, onClose, children }: ContextMenuProps) {
     return () => window.removeEventListener(CLOSE_EVENT, handleCloseAll);
   }, [visible, onClose]);
 
+  // Keyboard access and focus restoration.
+  useEffect(() => {
+    if (!visible) return;
+    previousFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const frame = requestAnimationFrame(() => {
+      const firstFocusable = menuRef.current?.querySelector<HTMLElement>(
+        'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      );
+      (firstFocusable || menuRef.current)?.focus();
+    });
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        onCloseRef.current();
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      cancelAnimationFrame(frame);
+      document.removeEventListener('keydown', handleKeyDown);
+      previousFocusRef.current?.focus();
+    };
+  }, [visible]);
+
   // 点击菜单外部关闭
   useEffect(() => {
     if (!visible) return;
@@ -84,6 +111,9 @@ function ContextMenu({ x, y, visible, onClose, children }: ContextMenuProps) {
     <div
       className="context-menu"
       ref={menuRef}
+      role="dialog"
+      aria-label="磁贴设置"
+      tabIndex={-1}
       style={{ left: x, top: y }}
       onMouseDown={(e) => e.stopPropagation()}
     >
@@ -107,7 +137,7 @@ export function MenuSection({ title, children }: { title: string; children: Reac
 }
 
 export function MenuDivider() {
-  return <div className="context-menu-divider" />;
+  return <div className="context-menu-divider" role="separator" />;
 }
 
 export function ToggleField({ label, value, onChange }: { label: string; value: boolean; onChange: (v: boolean) => void }) {
@@ -115,7 +145,7 @@ export function ToggleField({ label, value, onChange }: { label: string; value: 
     <div className="ctx-field">
       <span className="ctx-field-label">{label}</span>
       <label className="ctx-toggle">
-        <input type="checkbox" checked={value} onChange={(e) => onChange(e.target.checked)} />
+        <input aria-label={label} type="checkbox" checked={value} onChange={(e) => onChange(e.target.checked)} />
         <div className="ctx-toggle-track" />
         <div className="ctx-toggle-thumb" />
       </label>
@@ -134,9 +164,9 @@ export function NumberField({ label, value, onChange, min = 0, max = 999, step =
     <div className="ctx-field">
       <span className="ctx-field-label">{label}</span>
       <div className="ctx-number">
-        <button className="ctx-number-btn" onClick={dec}>−</button>
-        <span className="ctx-number-value">{value}{unit || ''}</span>
-        <button className="ctx-number-btn" onClick={inc}>+</button>
+        <button type="button" className="ctx-number-btn" aria-label={`减少${label}`} onClick={dec}>−</button>
+        <span className="ctx-number-value" aria-live="polite">{value}{unit || ''}</span>
+        <button type="button" className="ctx-number-btn" aria-label={`增加${label}`} onClick={inc}>+</button>
       </div>
     </div>
   );
@@ -148,7 +178,7 @@ export function ColorField({ label, value, onChange }: { label: string; value: s
       <span className="ctx-field-label">{label}</span>
       <div className="ctx-color">
         <div className="ctx-color-swatch" style={{ background: value }}>
-          <input type="color" value={value} onChange={(e) => onChange(e.target.value)} />
+          <input aria-label={label} type="color" value={value} onChange={(e) => onChange(e.target.value)} />
         </div>
         <span className="ctx-color-hex">{value}</span>
       </div>
@@ -164,6 +194,7 @@ export function TextField({ label, value, onChange, placeholder }: {
       <span className="ctx-field-label">{label}</span>
       <input
         className="ctx-text-input"
+        aria-label={label}
         type="text"
         value={value}
         onChange={(e) => onChange(e.target.value)}
@@ -180,7 +211,7 @@ export function SelectField({ label, value, onChange, options }: {
   return (
     <div className="ctx-field">
       <span className="ctx-field-label">{label}</span>
-      <select className="ctx-select" value={value} onChange={(e) => onChange(e.target.value)}>
+      <select className="ctx-select" aria-label={label} value={value} onChange={(e) => onChange(e.target.value)}>
         {options.map((opt) => (
           <option key={opt.value} value={opt.value}>{opt.label}</option>
         ))}

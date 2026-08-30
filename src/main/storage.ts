@@ -1,76 +1,54 @@
 import { app, ipcMain } from 'electron';
 import * as fs from 'fs';
 import * as path from 'path';
+import { isRecord, isSafeIdentifier, jsonByteLengthWithin } from './security-policy';
 
-// ===== 路径 =====
+const MAX_WIDGETS = 256;
+const MAX_WIDGET_BYTES = 2 * 1024 * 1024;
+const MAX_LAYOUT_BYTES = 512 * 1024;
+const MAX_PANEL_SETTINGS_BYTES = 2 * 1024 * 1024;
+
 const getBaseDir = () => path.join(app.getPath('userData'), 'panel-data');
 const getWidgetsDir = () => path.join(getBaseDir(), 'widgets');
 const getLayoutPath = () => path.join(getBaseDir(), 'layout.json');
 const getPanelSettingsPath = () => path.join(getBaseDir(), 'panel-settings.json');
 
-// ===== 统一的磁贴文件格式 =====
-// 每个 .json 文件的结构
 export interface WidgetFile {
-  // 元信息
   id: string;
-  type: string;        // 'clock' | 'system' | 'api' | ...
+  type: string;
   version: 1;
-  // 显示
   title: string;
-  // 自定义设置（每种磁贴不同）
-  settings: Record<string, any>;
+  settings: Record<string, unknown>;
 }
 
-// layout.json 只存位置信息和磁贴引用
 export interface LayoutFile {
   version: 1;
   items: LayoutItem[];
 }
 
 export interface LayoutItem {
-  widgetId: string;    // 对应 widgets/ 下的文件名（不含 .json）
+  widgetId: string;
   x: number;
   y: number;
   w: number;
   h: number;
 }
 
-// ===== 默认数据 =====
 const defaultWidgets: WidgetFile[] = [
   {
     id: 'clock-1', type: 'clock', version: 1, title: '时钟',
     settings: {
-      hour12: false,
-      showDate: true,
-      showSeconds: true,
-      style: {
-        fontSize: 34,
-        accentColor: '#00d4ff',
-        fontColor: '#4a9ece',
-      },
+      hour12: false, showDate: true, showSeconds: true,
+      style: { fontSize: 34, accentColor: '#00d4ff', fontColor: '#4a9ece' },
     },
   },
   {
     id: 'system-1', type: 'system', version: 1, title: '系统监控',
-    settings: {
-      ringSize: 100,
-      showNetwork: true,
-      showLegend: true,
-      style: {
-        accentColor: '#00d4ff',
-      },
-    },
+    settings: { ringSize: 100, showNetwork: true, showLegend: true, style: { accentColor: '#00d4ff' } },
   },
   {
     id: 'api-1', type: 'api', version: 1, title: 'API 数据',
-    settings: {
-      url: '',
-      interval: 30000,
-      displayFields: [],
-      style: {
-        accentColor: '#00d4ff',
-      },
-    },
+    settings: { url: '', interval: 30000, displayFields: [], style: { accentColor: '#00d4ff' } },
   },
 ];
 
@@ -83,175 +61,189 @@ const defaultLayout: LayoutFile = {
   ],
 };
 
-// ===== 确保目录存在 =====
-function ensureDirs() {
-  const dirs = [getBaseDir(), getWidgetsDir()];
-  for (const dir of dirs) {
-    if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true });
+function ensureDirs(): void {
+  fs.mkdirSync(getWidgetsDir(), { recursive: true });
+}
+
+function readJsonFile(filePath: string, maximumBytes: number): unknown {
+  const stat = fs.statSync(filePath);
+  if (!stat.isFile() || stat.size > maximumBytes) throw new Error('数据文件超出大小限制或不是普通文件');
+  return JSON.parse(fs.readFileSync(filePath, 'utf8').replace(/^\uFEFF/, ''));
+}
+
+async function writeJsonFile(filePath: string, value: unknown, maximumBytes: number): Promise<void> {
+  if (!jsonByteLengthWithin(value, maximumBytes)) throw new Error('数据结构无效或超出大小限制');
+  ensureDirs();
+  const serialized = `${JSON.stringify(value, null, 2)}\n`;
+  const temporaryPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+  try {
+    await fs.promises.writeFile(temporaryPath, serialized, { encoding: 'utf8', mode: 0o600 });
+    try {
+      await fs.promises.rename(temporaryPath, filePath);
+    } catch (error: any) {
+      if (!['EEXIST', 'EPERM', 'EACCES'].includes(error?.code)) throw error;
+      await fs.promises.copyFile(temporaryPath, filePath);
     }
+  } finally {
+    await fs.promises.unlink(temporaryPath).catch(() => undefined);
   }
 }
 
-// ===== 磁贴文件操作 =====
+function finiteInteger(value: unknown, minimum: number, maximum: number): number | null {
+  const numeric = Number(value);
+  return Number.isInteger(numeric) && numeric >= minimum && numeric <= maximum ? numeric : null;
+}
+
+export function normalizeWidgetFile(value: unknown): WidgetFile | null {
+  if (!isRecord(value)
+    || !isSafeIdentifier(value.id)
+    || !isSafeIdentifier(value.type, 64)
+    || value.version !== 1
+    || typeof value.title !== 'string'
+    || value.title.length > 200
+    || !isRecord(value.settings)
+    || !jsonByteLengthWithin(value.settings, MAX_WIDGET_BYTES)) return null;
+  return { id: value.id, type: value.type, version: 1, title: value.title, settings: value.settings };
+}
+
+export function normalizeLayoutItems(value: unknown): LayoutItem[] | null {
+  if (!Array.isArray(value) || value.length > MAX_WIDGETS) return null;
+  const ids = new Set<string>();
+  const items: LayoutItem[] = [];
+  for (const candidate of value) {
+    if (!isRecord(candidate) || !isSafeIdentifier(candidate.widgetId) || ids.has(candidate.widgetId)) return null;
+    const x = finiteInteger(candidate.x, 0, 10_000);
+    const y = finiteInteger(candidate.y, 0, 10_000);
+    const w = finiteInteger(candidate.w, 1, 24);
+    const h = finiteInteger(candidate.h, 1, 1_000);
+    if (x === null || y === null || w === null || h === null || x + w > 24) return null;
+    ids.add(candidate.widgetId);
+    items.push({ widgetId: candidate.widgetId, x, y, w, h });
+  }
+  return items;
+}
+
 function loadWidgetFile(id: string): WidgetFile | null {
+  if (!isSafeIdentifier(id)) return null;
   const filePath = path.join(getWidgetsDir(), `${id}.json`);
   try {
-    if (fs.existsSync(filePath)) {
-      return JSON.parse(fs.readFileSync(filePath, 'utf-8'));
-    }
-  } catch (e) {
-    console.error(`Failed to load widget ${id}:`, e);
+    if (!fs.existsSync(filePath)) return null;
+    return normalizeWidgetFile(readJsonFile(filePath, MAX_WIDGET_BYTES));
+  } catch (error) {
+    console.error(`Failed to load widget ${id}:`, error);
+    return null;
   }
-  return null;
 }
 
-async function saveWidgetFile(widget: WidgetFile): Promise<boolean> {
-  const filePath = path.join(getWidgetsDir(), `${widget.id}.json`);
+async function saveWidgetFile(value: unknown): Promise<boolean> {
+  const widget = normalizeWidgetFile(value);
+  if (!widget) return false;
   try {
-    await fs.promises.writeFile(filePath, JSON.stringify(widget, null, 2), 'utf-8');
+    await writeJsonFile(path.join(getWidgetsDir(), `${widget.id}.json`), widget, MAX_WIDGET_BYTES);
     return true;
-  } catch (e) {
-    console.error(`Failed to save widget ${widget.id}:`, e);
+  } catch (error) {
+    console.error(`Failed to save widget ${widget.id}:`, error);
     return false;
   }
 }
 
-function deleteWidgetFile(id: string): boolean {
+function deleteWidgetFile(id: unknown): boolean {
+  if (!isSafeIdentifier(id)) return false;
   const filePath = path.join(getWidgetsDir(), `${id}.json`);
   try {
-    if (fs.existsSync(filePath)) {
-      fs.unlinkSync(filePath);
-    }
+    if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
     return true;
-  } catch (e) {
-    console.error(`Failed to delete widget ${id}:`, e);
+  } catch (error) {
+    console.error(`Failed to delete widget ${id}:`, error);
     return false;
   }
 }
 
-// ===== 布局文件操作 =====
 function loadLayoutFile(): LayoutFile {
-  const filePath = getLayoutPath();
   try {
-    if (fs.existsSync(filePath)) {
-      const data = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
-      if (data.version === 1 && Array.isArray(data.items)) {
-        return data;
+    if (fs.existsSync(getLayoutPath())) {
+      const data = readJsonFile(getLayoutPath(), MAX_LAYOUT_BYTES);
+      if (isRecord(data) && data.version === 1) {
+        const items = normalizeLayoutItems(data.items);
+        if (items) return { version: 1, items };
       }
     }
-  } catch (e) {
-    console.error('Failed to load layout:', e);
+  } catch (error) {
+    console.error('Failed to load layout:', error);
   }
-  return defaultLayout;
+  return { version: 1, items: defaultLayout.items.map((item) => ({ ...item })) };
 }
 
-async function saveLayoutFile(layout: LayoutFile): Promise<boolean> {
-  const filePath = getLayoutPath();
+async function saveLayoutFile(value: unknown): Promise<boolean> {
+  const items = normalizeLayoutItems(value);
+  if (!items) return false;
   try {
-    await fs.promises.writeFile(filePath, JSON.stringify(layout, null, 2), 'utf-8');
+    await writeJsonFile(getLayoutPath(), { version: 1, items }, MAX_LAYOUT_BYTES);
     return true;
-  } catch (e) {
-    console.error('Failed to save layout:', e);
+  } catch (error) {
+    console.error('Failed to save layout:', error);
     return false;
   }
 }
 
-// ===== 全局面板设置操作 =====
-function loadPanelSettings(): Record<string, any> | null {
-  const filePath = getPanelSettingsPath();
+function loadPanelSettings(): Record<string, unknown> | null {
   try {
-    if (fs.existsSync(filePath)) {
-      return JSON.parse(fs.readFileSync(filePath, 'utf-8'));
-    }
-  } catch (e) {
-    console.error('Failed to load panel settings:', e);
+    if (!fs.existsSync(getPanelSettingsPath())) return null;
+    const data = readJsonFile(getPanelSettingsPath(), MAX_PANEL_SETTINGS_BYTES);
+    return isRecord(data) && jsonByteLengthWithin(data, MAX_PANEL_SETTINGS_BYTES) ? data : null;
+  } catch (error) {
+    console.error('Failed to load panel settings:', error);
+    return null;
   }
-  return null;
 }
 
-async function savePanelSettings(settings: Record<string, any>): Promise<boolean> {
-  const filePath = getPanelSettingsPath();
+async function savePanelSettings(value: unknown): Promise<boolean> {
+  if (!isRecord(value) || !jsonByteLengthWithin(value, MAX_PANEL_SETTINGS_BYTES)) return false;
   try {
-    ensureDirs();
-    await fs.promises.writeFile(filePath, JSON.stringify(settings, null, 2), 'utf-8');
+    await writeJsonFile(getPanelSettingsPath(), value, MAX_PANEL_SETTINGS_BYTES);
     return true;
-  } catch (e) {
-    console.error('Failed to save panel settings:', e);
+  } catch (error) {
+    console.error('Failed to save panel settings:', error);
     return false;
   }
 }
 
-// ===== 初始化：首次运行时创建默认文件 =====
-function initDefaults() {
+function initDefaults(): void {
   ensureDirs();
-  if (!fs.existsSync(getLayoutPath())) {
-    for (const w of defaultWidgets) {
-      fs.writeFileSync(
-        path.join(getWidgetsDir(), `${w.id}.json`),
-        JSON.stringify(w, null, 2),
-        'utf-8',
-      );
-    }
-    fs.writeFileSync(getLayoutPath(), JSON.stringify(defaultLayout, null, 2), 'utf-8');
+  if (fs.existsSync(getLayoutPath())) return;
+  for (const widget of defaultWidgets) {
+    fs.writeFileSync(path.join(getWidgetsDir(), `${widget.id}.json`), `${JSON.stringify(widget, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
   }
+  fs.writeFileSync(getLayoutPath(), `${JSON.stringify(defaultLayout, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
 }
 
-// ===== 加载完整数据（布局 + 所有磁贴） =====
 function loadAll() {
   initDefaults();
   const layout = loadLayoutFile();
   const widgets: (WidgetFile & { x: number; y: number; w: number; h: number })[] = [];
-
   for (const item of layout.items) {
     const widget = loadWidgetFile(item.widgetId);
-    if (widget) {
-      widgets.push({ ...widget, x: item.x, y: item.y, w: item.w, h: item.h });
-    }
+    if (widget) widgets.push({ ...widget, x: item.x, y: item.y, w: item.w, h: item.h });
   }
-
   return { layout, widgets };
 }
 
-// ===== 注册 IPC 处理器 =====
-export function registerStorageHandlers() {
-  // 加载全部
+export function registerStorageHandlers(): void {
   ipcMain.handle('layout:load', () => loadAll());
-
-  // 保存布局位置
-  ipcMain.handle('layout:save', (_event, items: LayoutItem[]) => {
-    return saveLayoutFile({ version: 1, items });
-  });
-
-  // 保存单个磁贴
-  ipcMain.handle('widget:save', (_event, widget: WidgetFile) => {
-    return saveWidgetFile(widget);
-  });
-
-  // 删除磁贴
-  ipcMain.handle('widget:delete', (_event, id: string) => {
-    return deleteWidgetFile(id);
-  });
-
-  // 全局面板设置
+  ipcMain.handle('layout:save', (_event, items: unknown) => saveLayoutFile(items));
+  ipcMain.handle('widget:save', (_event, widget: unknown) => saveWidgetFile(widget));
+  ipcMain.handle('widget:delete', (_event, id: unknown) => deleteWidgetFile(id));
   ipcMain.handle('panel:loadSettings', () => loadPanelSettings());
-  ipcMain.handle('panel:saveSettings', (_event, settings: Record<string, any>) => {
-    return savePanelSettings(settings);
-  });
-
-  // 获取存储路径
+  ipcMain.handle('panel:saveSettings', (_event, settings: unknown) => savePanelSettings(settings));
   ipcMain.handle('layout:getPath', () => getBaseDir());
-
-  // 列出所有已保存的磁贴文件
   ipcMain.handle('widget:list', () => {
     ensureDirs();
-    const dir = getWidgetsDir();
-    return fs.readdirSync(dir)
-      .filter((f) => f.endsWith('.json'))
-      .map((f) => {
-        const data = loadWidgetFile(f.replace('.json', ''));
-        return data;
-      })
-      .filter(Boolean);
+    return fs.readdirSync(getWidgetsDir())
+      .filter((name) => name.endsWith('.json'))
+      .map((name) => name.slice(0, -'.json'.length))
+      .filter((id) => isSafeIdentifier(id))
+      .slice(0, MAX_WIDGETS)
+      .map((id) => loadWidgetFile(id))
+      .filter((widget): widget is WidgetFile => Boolean(widget));
   });
 }

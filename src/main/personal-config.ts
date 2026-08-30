@@ -1,7 +1,12 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import { randomUUID } from 'crypto';
 import { isValidBriefRelayToken, normalizeBriefRelayBaseUrl } from './brief-relay-endpoint';
 import { normalizeLoopbackHost } from './local-endpoint';
+import { isSafeJsonValue, jsonByteLengthWithin } from './security-policy';
+
+const MAX_PERSONAL_CONFIG_BYTES = 1024 * 1024;
+const PROTOTYPE_POISON_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
 
 export interface ClassPeriodConfig {
   start: string;
@@ -109,6 +114,7 @@ function deepMerge<T>(base: T, override: unknown): T {
   if (!isPlainObject(base) || !isPlainObject(override)) return (override ?? base) as T;
   const result: Record<string, unknown> = { ...base };
   for (const [key, value] of Object.entries(override)) {
+    if (PROTOTYPE_POISON_KEYS.has(key)) continue;
     const current = result[key];
     result[key] = isPlainObject(current) && isPlainObject(value)
       ? deepMerge(current, value)
@@ -236,7 +242,14 @@ export function loadPersonalConfig(userDataPath: string): LoadedPersonalConfig {
   for (const candidate of candidates) {
     try {
       if (!fs.existsSync(candidate)) continue;
+      const stat = fs.lstatSync(candidate);
+      if (stat.isSymbolicLink() || !stat.isFile() || stat.size > MAX_PERSONAL_CONFIG_BYTES) {
+        throw new Error('个人配置必须是小于 1 MB 的普通 JSON 文件');
+      }
       const parsed = JSON.parse(fs.readFileSync(candidate, 'utf8').replace(/^\uFEFF/, ''));
+      if (!isSafeJsonValue(parsed, { maximumNodes: 10_000, maximumStringLength: 16_384 })) {
+        throw new Error('个人配置包含不受支持的结构或危险字段');
+      }
       const config = resolvePaths(deepMerge(DEFAULT_CONFIG, parsed), path.dirname(candidate));
       return { config, sourcePath: candidate, warnings: validatePersonalConfig(config) };
     } catch (error: any) {
@@ -261,19 +274,39 @@ export function savePersonalConfigFile(
   preferredPath?: string | null,
 ): LoadedPersonalConfig {
   const targetPath = preferredPath || path.join(userDataPath, 'personal-config.json');
+  if (!jsonByteLengthWithin(config, MAX_PERSONAL_CONFIG_BYTES)) {
+    throw new Error('个人配置包含无效结构或超过 1 MB 限制');
+  }
   fs.mkdirSync(path.dirname(targetPath), { recursive: true });
   if (fs.existsSync(targetPath)) {
-    fs.copyFileSync(targetPath, `${targetPath}.bak`);
+    const targetStat = fs.lstatSync(targetPath);
+    if (targetStat.isSymbolicLink() || !targetStat.isFile()) {
+      throw new Error('个人配置目标必须是普通文件，不能是符号链接');
+    }
+    const backupPath = `${targetPath}.bak`;
+    if (fs.existsSync(backupPath)) {
+      const backupStat = fs.lstatSync(backupPath);
+      if (backupStat.isSymbolicLink() || !backupStat.isFile()) {
+        throw new Error('个人配置备份目标必须是普通文件，不能是符号链接');
+      }
+    }
+    fs.copyFileSync(targetPath, backupPath);
+    fs.chmodSync(backupPath, 0o600);
   }
-  const temporaryPath = `${targetPath}.${process.pid}.tmp`;
+  const temporaryPath = `${targetPath}.${process.pid}.${randomUUID()}.tmp`;
   try {
-    fs.writeFileSync(temporaryPath, `${JSON.stringify(config, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
+    fs.writeFileSync(temporaryPath, `${JSON.stringify(config, null, 2)}\n`, {
+      encoding: 'utf8',
+      mode: 0o600,
+      flag: 'wx',
+    });
     try {
       fs.renameSync(temporaryPath, targetPath);
     } catch (error: any) {
       if (!['EEXIST', 'EPERM', 'EACCES'].includes(error?.code)) throw error;
       fs.copyFileSync(temporaryPath, targetPath);
     }
+    fs.chmodSync(targetPath, 0o600);
   } finally {
     if (fs.existsSync(temporaryPath)) fs.unlinkSync(temporaryPath);
   }

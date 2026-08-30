@@ -12,6 +12,7 @@ import type {
   AssistantActionStatus,
   AssistantActionTarget,
 } from '../shared/types';
+import { normalizeHttpUrl } from './security-policy';
 
 interface PersistedAssistantActionState {
   version: 1;
@@ -59,18 +60,17 @@ function actionTarget(value: unknown, strict = true): AssistantActionTarget | un
     return undefined;
   }
   if (value.type === 'url') {
-    try {
-      const url = new URL(targetValue);
-      if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error('unsupported protocol');
-    } catch {
+    const normalized = normalizeHttpUrl(targetValue);
+    if (!normalized) {
       if (strict) throw new Error('行动链接仅支持有效的 HTTP/HTTPS 地址');
       return undefined;
     }
-  } else if (!path.isAbsolute(targetValue)) {
+    return { type: 'url', value: normalized };
+  } else if (!path.isAbsolute(targetValue) || targetValue.includes('\0')) {
     if (strict) throw new Error('本地行动目标必须使用绝对路径');
     return undefined;
   }
-  return { type: value.type, value: targetValue };
+  return { type: 'file', value: targetValue };
 }
 
 function persistedAction(value: unknown): AssistantAction | null {

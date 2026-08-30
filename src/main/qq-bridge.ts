@@ -31,14 +31,20 @@ let loadedCheckpointPath: string | null = null;
 let checkpointSaveTimer: NodeJS.Timeout | undefined;
 const MAX_API_RESPONSE_BYTES = 5 * 1024 * 1024;
 const API_TIMEOUT_MS = 5000;
+const MAX_CHECKPOINT_BYTES = 1024 * 1024;
+const MAX_CHECKPOINTS = 1000;
 
 function loadCheckpoints(filePath?: string) {
   if (!filePath || loadedCheckpointPath === filePath) return;
   loadedCheckpointPath = filePath;
   try {
     if (!fs.existsSync(filePath)) return;
+    const stat = fs.statSync(filePath);
+    if (!stat.isFile() || stat.size > MAX_CHECKPOINT_BYTES) throw new Error('检查点文件超过 1 MB 限制');
     const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
-    for (const [key, value] of Object.entries(parsed)) {
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('检查点文件结构无效');
+    for (const [key, value] of Object.entries(parsed).slice(0, MAX_CHECKPOINTS)) {
+      if (!/^(?:group|private)_\d{1,20}$/.test(key)) continue;
       const messageId = Number(value);
       if (Number.isFinite(messageId) && messageId > 0) lastMessageIds.set(key, messageId);
     }
@@ -52,7 +58,19 @@ function persistCheckpoints() {
   if (!filePath) return;
   try {
     fs.mkdirSync(path.dirname(filePath), { recursive: true });
-    fs.writeFileSync(filePath, JSON.stringify(Object.fromEntries(lastMessageIds), null, 2), 'utf8');
+    const entries = [...lastMessageIds.entries()].slice(-MAX_CHECKPOINTS);
+    const temporaryPath = `${filePath}.${process.pid}.tmp`;
+    try {
+      fs.writeFileSync(temporaryPath, JSON.stringify(Object.fromEntries(entries), null, 2), { encoding: 'utf8', mode: 0o600 });
+      try {
+        fs.renameSync(temporaryPath, filePath);
+      } catch (error: any) {
+        if (!['EEXIST', 'EPERM', 'EACCES'].includes(error?.code)) throw error;
+        fs.copyFileSync(temporaryPath, filePath);
+      }
+    } finally {
+      if (fs.existsSync(temporaryPath)) fs.unlinkSync(temporaryPath);
+    }
   } catch (error: any) {
     console.warn('[QQ Bridge] failed to persist checkpoints:', error.message);
   }
@@ -69,6 +87,9 @@ function scheduleCheckpointSave() {
 export function startQQBridge(config: QQBridgeConfig) {
   const napcatApiUrl = normalizeLoopbackHttpUrl(config.napcatApiUrl);
   if (!napcatApiUrl) throw new Error('NapCat 地址必须是本机 HTTP 回环地址');
+  if (config.accessToken !== undefined && (typeof config.accessToken !== 'string' || config.accessToken.length > 1024)) {
+    throw new Error('NapCat 访问令牌格式无效');
+  }
   const normalizedConfig = { ...config, napcatApiUrl };
   const unchanged = currentConfig?.napcatApiUrl === normalizedConfig.napcatApiUrl
     && currentConfig?.accessToken === config.accessToken

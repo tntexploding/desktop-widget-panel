@@ -1,11 +1,11 @@
-import { app, BrowserWindow, Tray, Menu, globalShortcut, nativeImage, screen, ipcMain, dialog, clipboard, shell, Notification } from 'electron';
+import { app, BrowserWindow, ClipboardItem, Tray, Menu, globalShortcut, nativeImage, screen, ipcMain, dialog, clipboard, shell, Notification, protocol } from 'electron';
 import * as fs from 'fs';
 
 import * as path from 'path';
 import { registerStorageHandlers } from './storage';
 import { startQQBridge, stopQQBridge, sendMessage, pollMessages, fetchGroupMessagesStrict } from './qq-bridge';
 import { startScheduler, stopScheduler, updateSchedulerTasks, runTaskNow, getTaskLogs, killTask } from './task-scheduler';
-import { registerPluginHandlers } from './plugin-loader';
+import { PLUGIN_MODULE_SCHEME, registerPluginHandlers } from './plugin-loader';
 import { AgendaService } from './agenda-service';
 import { AssistantActionService } from './assistant-action-service';
 import { AssistantBriefService } from './assistant-brief-service';
@@ -23,6 +23,16 @@ import {
   createAggregationSimulationDefaults,
   runAggregationSimulation,
 } from './aggregation-simulator';
+import { fetchImageAsDataUrl } from './image-proxy';
+import {
+  isRecord,
+  isSafeIdentifier,
+  jsonByteLengthWithin,
+  normalizeHttpUrl,
+  normalizeRendererDevServerUrl,
+  parseImageDataUrl,
+  truncateText,
+} from './security-policy';
 import type {
   AssistantActionSnapshot,
   AssistantActionSnapshotOptions,
@@ -43,10 +53,22 @@ import type {
   SavePersonalConfigResult,
 } from '../shared/types';
 
+protocol.registerSchemesAsPrivileged([{
+  scheme: PLUGIN_MODULE_SCHEME,
+  privileges: {
+    standard: true,
+    secure: true,
+    supportFetchAPI: true,
+    corsEnabled: true,
+    codeCache: true,
+  },
+}]);
+
 // GPU acceleration hints for transparent windows
 app.commandLine.appendSwitch('enable-features', 'CanvasOopRasterization');
 app.commandLine.appendSwitch('enable-gpu-rasterization');
 app.commandLine.appendSwitch('ignore-gpu-blocklist');
+app.enableSandbox();
 
 // 设置应用名称（用于系统通知标题）
 app.setName('桌面小组件面板');
@@ -56,6 +78,8 @@ if (process.platform === 'win32') {
 
 // 每个显示器对应一个窗口
 const windows: Map<number, BrowserWindow> = new Map();
+const hasSingleInstanceLock = app.requestSingleInstanceLock();
+if (!hasSingleInstanceLock) app.quit();
 let tray: Tray | null = null;
 let isOnTop = false;
 const recentNotifications: Map<string, number> = new Map();
@@ -71,11 +95,15 @@ let qqBridgeRunning = false;
 // 记录哪些显示器被选中（用 display.id）
 let activeDisplayIds: Set<number> = new Set();
 
-const { startSystemMonitor, stopSystemMonitor } = require('./system-monitor');
+app.on('second-instance', () => {
+  const firstWindow = windows.values().next().value as BrowserWindow | undefined;
+  if (!firstWindow || firstWindow.isDestroyed()) return;
+  if (firstWindow.isMinimized()) firstWindow.restore();
+  firstWindow.show();
+  firstWindow.focus();
+});
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
-}
+const { startSystemMonitor, stopSystemMonitor } = require('./system-monitor');
 
 function aggregationOptions(value: unknown): AggregationSnapshotOptions {
   if (!isRecord(value)) return {};
@@ -273,11 +301,28 @@ function createWindowForDisplay(display: Electron.Display) {
     webPreferences: {
       preload: path.join(__dirname, '../preload/index.js'),
       nodeIntegration: false,
-      contextIsolation: true
+      contextIsolation: true,
+      sandbox: true,
+      webSecurity: true,
+      allowRunningInsecureContent: false,
+      spellcheck: false,
+      devTools: !app.isPackaged,
     }
   });
 
-  const devServerUrl = process.env.VITE_DEV_SERVER_URL;
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  win.webContents.on('will-navigate', (event, targetUrl) => {
+    if (targetUrl !== win.webContents.getURL()) event.preventDefault();
+  });
+  win.webContents.on('will-attach-webview', (event) => event.preventDefault());
+  win.webContents.session.setPermissionCheckHandler(() => false);
+  win.webContents.session.setPermissionRequestHandler((_webContents, _permission, callback) => callback(false));
+
+  const requestedDevServerUrl = process.env.VITE_DEV_SERVER_URL;
+  const devServerUrl = normalizeRendererDevServerUrl(requestedDevServerUrl, app.isPackaged);
+  if (requestedDevServerUrl && !devServerUrl) {
+    console.error('[Security] ignored unsafe VITE_DEV_SERVER_URL; only unpackaged loopback HTTP is allowed');
+  }
   if (devServerUrl) {
     const loadDevServer = () => {
       win.loadURL(devServerUrl).catch(() => {
@@ -572,9 +617,12 @@ app.whenReady().then(async () => {
     return getConfigurationDiagnostics({ probeRuntime: isRecord(options) && options.probeRuntime === true });
   });
 
-  ipcMain.handle('configuration:save', async (_event, draft: PersonalConfigDraft): Promise<SavePersonalConfigResult> => {
+  ipcMain.handle('configuration:save', async (_event, draft: unknown): Promise<SavePersonalConfigResult> => {
     try {
-      const normalized = normalizePersonalConfigDraft(draft, loadedPersonalConfig?.config);
+      if (!isRecord(draft) || !jsonByteLengthWithin(draft, 1024 * 1024)) {
+        throw new Error('个人配置数据无效或超过 1 MB 限制');
+      }
+      const normalized = normalizePersonalConfigDraft(draft as unknown as PersonalConfigDraft, loadedPersonalConfig?.config);
       loadedPersonalConfig = savePersonalConfigFile(
         app.getPath('userData'),
         normalized,
@@ -612,8 +660,11 @@ app.whenReady().then(async () => {
     return createAggregationSimulationDefaults(loadedPersonalConfig?.config.informationAggregation);
   });
 
-  ipcMain.handle('aggregationSimulator:run', (_event, request: AggregationSimulationRequest) => {
-    return runAggregationSimulation(request);
+  ipcMain.handle('aggregationSimulator:run', (_event, request: unknown) => {
+    if (!isRecord(request) || !jsonByteLengthWithin(request, 2 * 1024 * 1024)) {
+      throw new Error('聚合模拟请求无效或超过 2 MB 限制');
+    }
+    return runAggregationSimulation(request as unknown as AggregationSimulationRequest);
   });
 
   ipcMain.handle('aggregationSimulator:importSource', async () => {
@@ -640,8 +691,11 @@ app.whenReady().then(async () => {
     }
   });
 
-  ipcMain.handle('aggregationSimulator:export', async (_event, data: AggregationSimulationExport) => {
+  ipcMain.handle('aggregationSimulator:export', async (_event, data: unknown) => {
     try {
+      if (!isRecord(data) || !jsonByteLengthWithin(data, 5 * 1024 * 1024)) {
+        return { success: false, error: '导出数据无效或超过 5 MB 限制' };
+      }
       const date = new Date().toISOString().slice(0, 10);
       const result = await dialog.showSaveDialog({
         title: '导出聚合模拟结果',
@@ -649,7 +703,7 @@ app.whenReady().then(async () => {
         filters: [{ name: 'JSON', extensions: ['json'] }],
       });
       if (result.canceled || !result.filePath) return { success: false, cancelled: true };
-      fs.writeFileSync(result.filePath, `${JSON.stringify(data, null, 2)}\n`, 'utf8');
+      fs.writeFileSync(result.filePath, `${JSON.stringify(data as unknown as AggregationSimulationExport, null, 2)}\n`, 'utf8');
       return { success: true, filePath: result.filePath };
     } catch (error: any) {
       return { success: false, error: error?.message || '导出模拟结果失败' };
@@ -707,40 +761,10 @@ app.whenReady().then(async () => {
     }
   });
 
-  // 代理下载图片（绕过渲染进程的安全限制）
-  ipcMain.handle('qq:proxyImage', async (_event, url: string) => {
+  // 代理下载图片：每次跳转均校验公网地址，并限制协议、类型、体积与耗时。
+  ipcMain.handle('qq:proxyImage', async (_event, url: unknown) => {
     try {
-      const https = require('https');
-      const http = require('http');
-      const mod = url.startsWith('https') ? https : http;
-
-      return await new Promise<string>((resolve, reject) => {
-        mod.get(url, { headers: { 'User-Agent': 'Mozilla/5.0' } }, (res: any) => {
-          // Follow redirects
-          if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
-            mod.get(res.headers.location, { headers: { 'User-Agent': 'Mozilla/5.0' } }, (res2: any) => {
-              const chunks: Buffer[] = [];
-              res2.on('data', (chunk: Buffer) => chunks.push(chunk));
-              res2.on('end', () => {
-                const buf = Buffer.concat(chunks);
-                const mime = res2.headers['content-type'] || 'image/png';
-                resolve(`data:${mime};base64,${buf.toString('base64')}`);
-              });
-              res2.on('error', reject);
-            }).on('error', reject);
-            return;
-          }
-
-          const chunks: Buffer[] = [];
-          res.on('data', (chunk: Buffer) => chunks.push(chunk));
-          res.on('end', () => {
-            const buf = Buffer.concat(chunks);
-            const mime = res.headers['content-type'] || 'image/png';
-            resolve(`data:${mime};base64,${buf.toString('base64')}`);
-          });
-          res.on('error', reject);
-        }).on('error', reject);
-      });
+      return await fetchImageAsDataUrl(url);
     } catch (e: any) {
       console.error('[QQ Bridge] proxy image error:', e.message);
       return '';
@@ -748,32 +772,18 @@ app.whenReady().then(async () => {
   });
 
   // ===== 图片操作 =====
-  ipcMain.handle('image:save', async (_event, data: { dataUrl: string; originalUrl: string; openFolder?: boolean }) => {
+  ipcMain.handle('image:save', async (_event, data: unknown) => {
     try {
-      const fs = require('fs');
-      const path = require('path');
-
-      // Extract extension from original URL or default to png
-      let ext = 'png';
-      if (data.originalUrl) {
-        const urlPath = data.originalUrl.split('?')[0];
-        const match = urlPath.match(/\.(png|jpg|jpeg|gif|webp|bmp)$/i);
-        if (match) ext = match[1].toLowerCase();
-      }
-      // Also check data URL mime
-      const mimeMatch = data.dataUrl.match(/^data:image\/(\w+);/);
-      if (mimeMatch) {
-        const mimeExt = mimeMatch[1] === 'jpeg' ? 'jpg' : mimeMatch[1];
-        ext = mimeExt;
-      }
-
-      const defaultName = `image_${Date.now()}.${ext}`;
+      if (!isRecord(data)) return { success: false, error: '图片数据无效' };
+      const parsed = parseImageDataUrl(data.dataUrl);
+      if (!parsed) return { success: false, error: '仅支持 10 MB 以内的 PNG/JPEG/GIF/WebP/BMP/AVIF/ICO 图片' };
+      const defaultName = `image_${Date.now()}.${parsed.extension}`;
 
       const result = await dialog.showSaveDialog({
         title: '保存图片',
         defaultPath: path.join(app.getPath('pictures'), defaultName),
         filters: [
-          { name: '图片', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp'] },
+          { name: '图片', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'avif', 'ico'] },
           { name: '所有文件', extensions: ['*'] },
         ],
       });
@@ -782,12 +792,9 @@ app.whenReady().then(async () => {
         return { success: false, cancelled: true };
       }
 
-      // Decode base64 data URL to buffer
-      const base64Data = data.dataUrl.replace(/^data:image\/\w+;base64,/, '');
-      const buffer = Buffer.from(base64Data, 'base64');
-      fs.writeFileSync(result.filePath, buffer);
+      fs.writeFileSync(result.filePath, parsed.buffer, { mode: 0o600 });
 
-      if (data.openFolder) {
+      if (data.openFolder === true) {
         shell.showItemInFolder(result.filePath);
       }
 
@@ -814,15 +821,24 @@ app.whenReady().then(async () => {
         return { success: false, cancelled: true };
       }
 
-      const content = fs.readFileSync(result.filePaths[0], 'utf-8');
+      const selectedPath = result.filePaths[0];
+      const stat = fs.statSync(selectedPath);
+      if (!stat.isFile() || stat.size > 5 * 1024 * 1024) {
+        return { success: false, error: 'ICS 文件必须是 5 MB 以内的普通文件' };
+      }
+      const content = fs.readFileSync(selectedPath, 'utf-8');
       return { success: true, content, filePath: result.filePaths[0] };
     } catch (e: any) {
       return { success: false, error: e.message };
     }
   });
 
-  ipcMain.handle('calendar:exportICS', async (_event, content: string) => {
+  ipcMain.handle('calendar:exportICS', async (_event, content: unknown) => {
     try {
+      if (typeof content !== 'string' || !content.startsWith('BEGIN:VCALENDAR')
+        || Buffer.byteLength(content, 'utf8') > 5 * 1024 * 1024) {
+        return { success: false, error: 'ICS 内容无效或超过 5 MB 限制' };
+      }
       const fs = require('fs');
       const pathMod = require('path');
       const defaultName = `calendar_${new Date().toISOString().slice(0, 10)}.ics`;
@@ -848,11 +864,16 @@ app.whenReady().then(async () => {
   });
 
   // ===== 快捷启动 =====
-  ipcMain.handle('launcher:exec', async (_event, target: string) => {
+  ipcMain.handle('launcher:exec', async (_event, target: unknown) => {
     try {
+      if (typeof target !== 'string' || !target.trim() || target.length > 4096 || target.includes('\0')) {
+        return { success: false, error: '启动目标无效' };
+      }
       // URL: 用默认浏览器打开
       if (/^https?:\/\//i.test(target)) {
-        await shell.openExternal(target);
+        const normalizedUrl = normalizeHttpUrl(target);
+        if (!normalizedUrl) return { success: false, error: '仅允许 HTTP 或 HTTPS URL' };
+        await shell.openExternal(normalizedUrl);
         return { success: true };
       }
       // 文件路径: 用系统默认方式打开 (exe, bat, lnk, etc.)
@@ -865,8 +886,11 @@ app.whenReady().then(async () => {
     }
   });
 
-  ipcMain.handle('launcher:getIcon', async (_event, filePath: string) => {
+  ipcMain.handle('launcher:getIcon', async (_event, filePath: unknown) => {
     try {
+      if (typeof filePath !== 'string' || !filePath.trim() || filePath.length > 4096 || filePath.includes('\0')) {
+        return { success: false, error: 'File path is invalid' };
+      }
       const resolved = path.resolve(filePath);
       if (!fs.existsSync(resolved)) return { success: false, error: 'File not found' };
       // .lnk 快捷方式：解析目标路径，从目标获取图标
@@ -887,8 +911,11 @@ app.whenReady().then(async () => {
     }
   });
 
-  ipcMain.handle('launcher:getFileInfo', async (_event, filePath: string) => {
+  ipcMain.handle('launcher:getFileInfo', async (_event, filePath: unknown) => {
     try {
+      if (typeof filePath !== 'string' || !filePath.trim() || filePath.length > 4096 || filePath.includes('\0')) {
+        return { success: false, error: 'File path is invalid' };
+      }
       const resolved = path.resolve(filePath);
       if (!fs.existsSync(resolved)) return { success: false, error: 'File not found' };
       let iconTarget = resolved;
@@ -941,8 +968,11 @@ app.whenReady().then(async () => {
   });
 
   // ===== 任务计划 =====
-  ipcMain.handle('task:startScheduler', (_event, data: { ownerId: string; tasks: any[] }) => {
+  ipcMain.handle('task:startScheduler', (_event, data: unknown) => {
     try {
+      if (!isRecord(data) || typeof data.ownerId !== 'string' || !Array.isArray(data.tasks)) {
+        return { success: false, error: '任务计划请求无效' };
+      }
       startScheduler(data.ownerId, data.tasks);
       return { success: true };
     } catch (e: any) {
@@ -950,18 +980,27 @@ app.whenReady().then(async () => {
     }
   });
 
-  ipcMain.handle('task:stopScheduler', (_event, ownerId: string) => {
+  ipcMain.handle('task:stopScheduler', (_event, ownerId: unknown) => {
+    if (!isSafeIdentifier(ownerId)) return { success: false, error: '任务磁贴 ID 无效' };
     stopScheduler(ownerId);
     return { success: true };
   });
 
-  ipcMain.handle('task:updateTasks', (_event, data: { ownerId: string; tasks: any[] }) => {
-    updateSchedulerTasks(data.ownerId, data.tasks);
-    return { success: true };
+  ipcMain.handle('task:updateTasks', (_event, data: unknown) => {
+    try {
+      if (!isRecord(data) || typeof data.ownerId !== 'string' || !Array.isArray(data.tasks)) {
+        return { success: false, error: '任务计划请求无效' };
+      }
+      updateSchedulerTasks(data.ownerId, data.tasks);
+      return { success: true };
+    } catch (error: any) {
+      return { success: false, error: error?.message || '更新任务失败' };
+    }
   });
 
-  ipcMain.handle('task:runNow', async (_event, taskId: string) => {
+  ipcMain.handle('task:runNow', async (_event, taskId: unknown) => {
     try {
+      if (!isSafeIdentifier(taskId)) return { success: false, error: '任务 ID 无效' };
       const result = await runTaskNow(taskId);
       return result;
     } catch (e: any) {
@@ -969,16 +1008,24 @@ app.whenReady().then(async () => {
     }
   });
 
-  ipcMain.handle('task:kill', (_event, taskId: string) => {
-    return { success: killTask(taskId) };
+  ipcMain.handle('task:kill', (_event, taskId: unknown) => {
+    return { success: isSafeIdentifier(taskId) && killTask(taskId) };
   });
 
-  ipcMain.handle('task:getLogs', (_event, data: { taskId?: string; limit?: number }) => {
-    return getTaskLogs(data.taskId, data.limit);
+  ipcMain.handle('task:getLogs', (_event, data: unknown) => {
+    if (!isRecord(data)) return [];
+    const taskId = isSafeIdentifier(data.taskId) ? data.taskId : undefined;
+    const limit = Number.isFinite(Number(data.limit)) ? Number(data.limit) : undefined;
+    return getTaskLogs(taskId, limit);
   });
 
   // 跨磁贴通信：任务计划 → 日程/快捷启动
-  ipcMain.handle('crossWidget:addCalendarEvent', (_event, eventData: any) => {
+  ipcMain.handle('crossWidget:addCalendarEvent', (_event, eventData: unknown) => {
+    if (!isRecord(eventData) || !isSafeIdentifier(eventData.id)
+      || typeof eventData.title !== 'string' || eventData.title.length > 200
+      || !jsonByteLengthWithin(eventData, 64 * 1024)) {
+      return { success: false, error: '跨磁贴日程数据无效' };
+    }
     // 广播给渲染进程，由 App.tsx 处理注入
     for (const win of BrowserWindow.getAllWindows()) {
       if (!win.isDestroyed()) {
@@ -988,7 +1035,13 @@ app.whenReady().then(async () => {
     return { success: true };
   });
 
-  ipcMain.handle('crossWidget:addLauncherItem', (_event, itemData: any) => {
+  ipcMain.handle('crossWidget:addLauncherItem', (_event, itemData: unknown) => {
+    if (!isRecord(itemData) || !isSafeIdentifier(itemData.id)
+      || typeof itemData.label !== 'string' || itemData.label.length > 200
+      || typeof itemData.target !== 'string' || itemData.target.length > 4096
+      || !jsonByteLengthWithin(itemData, 256 * 1024)) {
+      return { success: false, error: '跨磁贴启动项数据无效' };
+    }
     for (const win of BrowserWindow.getAllWindows()) {
       if (!win.isDestroyed()) {
         win.webContents.send('cross-widget-event', { type: 'addLauncherItem', data: itemData });
@@ -998,8 +1051,12 @@ app.whenReady().then(async () => {
   });
 
   // ===== 系统通知 =====
-  ipcMain.handle('notification:show', (_event, data: { title: string; body: string }) => {
+  ipcMain.handle('notification:show', (_event, data: unknown) => {
     try {
+      if (!isRecord(data) || typeof data.title !== 'string' || typeof data.body !== 'string'
+        || !data.title.trim() || data.title.length > 200 || data.body.length > 2000) {
+        return { success: false, error: 'Notification content is invalid' };
+      }
       if (!Notification.isSupported()) {
         return { success: false, error: 'Notifications not supported' };
       }
@@ -1029,13 +1086,23 @@ app.whenReady().then(async () => {
     }
   });
 
-  ipcMain.handle('image:copyToClipboard', async (_event, dataUrl: string) => {
+  ipcMain.handle('image:copyToClipboard', async (_event, dataUrl: unknown) => {
     try {
-      const img = nativeImage.createFromDataURL(dataUrl);
+      const parsed = parseImageDataUrl(dataUrl);
+      if (!parsed) return { success: false, error: 'Invalid or oversized image data' };
+      const img = nativeImage.createFromBuffer(parsed.buffer);
       if (img.isEmpty()) {
         return { success: false, error: 'Invalid image data' };
       }
-      clipboard.writeImage(img);
+      const size = img.getSize();
+      if (size.width <= 0 || size.height <= 0 || size.width > 16_384 || size.height > 16_384
+        || size.width * size.height > 64_000_000) {
+        return { success: false, error: 'Image dimensions exceed the safety limit' };
+      }
+      const clipboardItem = new ClipboardItem({
+        [parsed.mimeType]: new Blob([parsed.buffer], { type: parsed.mimeType }),
+      });
+      await clipboard.write([clipboardItem]);
       return { success: true };
     } catch (e: any) {
       return { success: false, error: e.message };
@@ -1080,6 +1147,8 @@ app.on('will-quit', () => {
   globalShortcut.unregisterAll();
   informationAggregationService?.stop();
   qqRuntimeManager?.stopMonitoring();
+  stopScheduler();
+  stopSystemMonitor(true);
   stopQQBridge();
 });
 

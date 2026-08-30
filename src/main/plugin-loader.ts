@@ -1,46 +1,124 @@
-import { app, ipcMain } from 'electron';
+import { app, ipcMain, protocol } from 'electron';
+import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
+import { isRecord, isSafeIdentifier, jsonByteLengthWithin } from './security-policy';
 
-// ===== 插件 Manifest =====
+const MAX_MANIFEST_BYTES = 64 * 1024;
+const MAX_SCRIPT_BYTES = 1024 * 1024;
+const MAX_CSS_BYTES = 512 * 1024;
+const MAX_PLUGINS = 100;
+export const PLUGIN_MODULE_SCHEME = 'desktop-console-plugin';
+const PLUGIN_MODULE_HOST = 'runtime';
+const PLUGIN_API_GLOBAL = '__DESKTOP_CONSOLE_PLUGIN_API__';
+
+interface PluginModuleRecord {
+  source: string;
+  digest: string;
+}
+
+const pluginModules = new Map<string, PluginModuleRecord>();
+let pluginProtocolRegistered = false;
+
 export interface PluginManifest {
-  // 必须
-  type: string;              // 唯一标识，如 "weather", "todo"
-  name: string;              // 显示名称
-  version: string;           // 版本号
-  // 可选
+  type: string;
+  name: string;
+  version: string;
   author?: string;
   description?: string;
-  defaultColSpan?: number;   // 默认宽度（网格列数）
-  defaultRowSpan?: number;   // 默认高度（网格行数）
+  defaultColSpan?: number;
+  defaultRowSpan?: number;
   minColSpan?: number;
   minRowSpan?: number;
-  // 入口文件（相对于插件目录）
-  entry?: string;            // 默认 "widget.js"
-  settingsEntry?: string;    // 设置面板入口，默认无
-  // 默认设置
-  defaultSettings?: Record<string, any>;
+  entry?: string;
+  settingsEntry?: string;
+  defaultSettings?: Record<string, unknown>;
 }
 
 export interface PluginInfo {
   manifest: PluginManifest;
-  dirPath: string;           // 插件目录绝对路径
-  widgetCode: string;        // widget.js 的内容
-  settingsCode?: string;     // settings.js 的内容（可选）
-  cssCode?: string;          // widget.css 的内容（可选）
+  dirPath: string;
+  widgetCode: string;
+  settingsCode?: string;
+  cssCode?: string;
 }
 
-// ===== 路径 =====
 const getPluginsDir = () => path.join(app.getPath('userData'), 'panel-data', 'plugins');
 
-function ensurePluginsDir() {
-  const dir = getPluginsDir();
-  if (!fs.existsSync(dir)) {
-    fs.mkdirSync(dir, { recursive: true });
-  }
+function ensurePluginsDir(): void {
+  fs.mkdirSync(getPluginsDir(), { recursive: true });
 }
 
-// ===== 加载单个插件 =====
+function isPathInside(candidate: string, root: string): boolean {
+  const relative = path.relative(path.resolve(root), path.resolve(candidate));
+  return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
+}
+
+function readContainedTextFile(
+  pluginDir: string,
+  relativePath: unknown,
+  maximumBytes: number,
+  required: boolean,
+): string | undefined {
+  if (typeof relativePath !== 'string' || !relativePath || relativePath.length > 260 || path.isAbsolute(relativePath)) {
+    if (required) throw new Error('插件入口路径无效');
+    return undefined;
+  }
+  const candidate = path.resolve(pluginDir, relativePath);
+  if (!isPathInside(candidate, pluginDir) || !fs.existsSync(candidate)) {
+    if (required) throw new Error(`缺少插件文件 ${relativePath}`);
+    return undefined;
+  }
+  const stat = fs.lstatSync(candidate);
+  if (stat.isSymbolicLink() || !stat.isFile() || stat.size > maximumBytes) {
+    throw new Error(`插件文件 ${relativePath} 不是受支持的普通文件或超过大小限制`);
+  }
+  const realCandidate = fs.realpathSync(candidate);
+  const realPluginDir = fs.realpathSync(pluginDir);
+  if (!isPathInside(realCandidate, realPluginDir)) throw new Error(`插件文件 ${relativePath} 越出插件目录`);
+  return fs.readFileSync(realCandidate, 'utf8');
+}
+
+function optionalText(value: unknown, maximumLength: number): string | undefined {
+  return typeof value === 'string' && value.trim() ? value.trim().slice(0, maximumLength) : undefined;
+}
+
+function optionalSpan(value: unknown): number | undefined {
+  const numeric = Number(value);
+  return Number.isInteger(numeric) && numeric >= 1 && numeric <= 24 ? numeric : undefined;
+}
+
+export function normalizePluginManifest(value: unknown): PluginManifest | null {
+  if (!isRecord(value)
+    || !isSafeIdentifier(value.type, 64)
+    || typeof value.name !== 'string' || !value.name.trim() || value.name.length > 100
+    || typeof value.version !== 'string' || !value.version.trim() || value.version.length > 64) return null;
+
+  const defaultSettings = value.defaultSettings === undefined
+    ? undefined
+    : (isRecord(value.defaultSettings) && jsonByteLengthWithin(value.defaultSettings, 256 * 1024)
+      ? value.defaultSettings
+      : null);
+  if (defaultSettings === null) return null;
+
+  const entry = optionalText(value.entry, 260);
+  const settingsEntry = optionalText(value.settingsEntry, 260);
+  return {
+    type: value.type,
+    name: value.name.trim(),
+    version: value.version.trim(),
+    author: optionalText(value.author, 100),
+    description: optionalText(value.description, 1000),
+    defaultColSpan: optionalSpan(value.defaultColSpan),
+    defaultRowSpan: optionalSpan(value.defaultRowSpan),
+    minColSpan: optionalSpan(value.minColSpan),
+    minRowSpan: optionalSpan(value.minRowSpan),
+    entry,
+    settingsEntry,
+    defaultSettings,
+  };
+}
+
 function loadPlugin(pluginDir: string): PluginInfo | null {
   const manifestPath = path.join(pluginDir, 'manifest.json');
   if (!fs.existsSync(manifestPath)) {
@@ -49,90 +127,120 @@ function loadPlugin(pluginDir: string): PluginInfo | null {
   }
 
   try {
-    const manifest: PluginManifest = JSON.parse(fs.readFileSync(manifestPath, 'utf-8'));
-
-    // 验证必要字段
-    if (!manifest.type || !manifest.name) {
-      console.warn(`[Plugin] skipped ${path.basename(pluginDir)}: manifest missing type or name`);
-      return null;
+    const stat = fs.lstatSync(manifestPath);
+    if (stat.isSymbolicLink() || !stat.isFile() || stat.size > MAX_MANIFEST_BYTES) {
+      throw new Error('manifest.json 不是普通文件或超过 64 KB');
     }
+    const manifest = normalizePluginManifest(JSON.parse(fs.readFileSync(manifestPath, 'utf8').replace(/^\uFEFF/, '')));
+    if (!manifest) throw new Error('manifest.json 缺少有效的 type、name 或 version');
 
-    // 读取入口文件
-    const entryFile = manifest.entry || 'widget.js';
-    const entryPath = path.join(pluginDir, entryFile);
-    if (!fs.existsSync(entryPath)) {
-      console.warn(`[Plugin] skipped ${manifest.type}: missing entry file ${entryFile}`);
-      return null;
-    }
-    const widgetCode = fs.readFileSync(entryPath, 'utf-8');
+    const widgetCode = readContainedTextFile(pluginDir, manifest.entry || 'widget.js', MAX_SCRIPT_BYTES, true)!;
+    const settingsCode = readContainedTextFile(pluginDir, manifest.settingsEntry || 'settings.js', MAX_SCRIPT_BYTES, false);
+    const cssCode = readContainedTextFile(pluginDir, 'widget.css', MAX_CSS_BYTES, false);
 
-    // 读取设置面板（可选）
-    let settingsCode: string | undefined;
-    const settingsFile = manifest.settingsEntry || 'settings.js';
-    const settingsPath = path.join(pluginDir, settingsFile);
-    if (fs.existsSync(settingsPath)) {
-      settingsCode = fs.readFileSync(settingsPath, 'utf-8');
-    }
-
-    // 读取 CSS（可选）
-    let cssCode: string | undefined;
-    const cssPath = path.join(pluginDir, 'widget.css');
-    if (fs.existsSync(cssPath)) {
-      cssCode = fs.readFileSync(cssPath, 'utf-8');
-    }
-
-    console.log(`[Plugin] loaded: ${manifest.type} (${manifest.name} v${manifest.version})`);
+    console.log(`[Plugin] loaded trusted local extension: ${manifest.type} (${manifest.name} v${manifest.version})`);
     return { manifest, dirPath: pluginDir, widgetCode, settingsCode, cssCode };
-  } catch (e: any) {
-    console.error(`[Plugin] failed to load ${path.basename(pluginDir)}:`, e.message);
+  } catch (error: any) {
+    console.error(`[Plugin] failed to load ${path.basename(pluginDir)}:`, error.message);
     return null;
   }
 }
 
-// ===== 扫描所有插件 =====
 function loadAllPlugins(): PluginInfo[] {
   ensurePluginsDir();
-  const pluginsDir = getPluginsDir();
   const plugins: PluginInfo[] = [];
+  const seenTypes = new Set<string>();
+  const entries = fs.readdirSync(getPluginsDir(), { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && !entry.isSymbolicLink())
+    .sort((left, right) => left.name.localeCompare(right.name))
+    .slice(0, MAX_PLUGINS);
 
-  const entries = fs.readdirSync(pluginsDir, { withFileTypes: true });
   for (const entry of entries) {
-    if (!entry.isDirectory()) continue;
-    const plugin = loadPlugin(path.join(pluginsDir, entry.name));
-    if (plugin) plugins.push(plugin);
+    const plugin = loadPlugin(path.join(getPluginsDir(), entry.name));
+    if (!plugin) continue;
+    if (seenTypes.has(plugin.manifest.type)) {
+      console.warn(`[Plugin] skipped duplicate type: ${plugin.manifest.type}`);
+      continue;
+    }
+    seenTypes.add(plugin.manifest.type);
+    plugins.push(plugin);
   }
-
-  console.log(`[Plugin] total loaded: ${plugins.length} plugin(s)`);
+  console.log(`[Plugin] total loaded: ${plugins.length} trusted local plugin(s)`);
   return plugins;
 }
 
-// ===== 注册 IPC =====
-export function registerPluginHandlers() {
-  // 获取所有插件信息（渲染进程启动时调用）
-  ipcMain.handle('plugin:list', () => {
-    const plugins = loadAllPlugins();
-    return plugins.map((p) => ({
-      manifest: p.manifest,
-      widgetCode: p.widgetCode,
-      settingsCode: p.settingsCode,
-      cssCode: p.cssCode,
-    }));
-  });
+function rendererPluginData(plugin: PluginInfo) {
+  const registerModule = (kind: 'widget' | 'settings', code: string): string => {
+    const source = buildPluginModuleSource(code);
+    const digest = crypto.createHash('sha256').update(source).digest('hex');
+    pluginModules.set(`${plugin.manifest.type}/${kind}`, { source, digest });
+    return `${PLUGIN_MODULE_SCHEME}://${PLUGIN_MODULE_HOST}/${encodeURIComponent(plugin.manifest.type)}/${kind}.js?v=${digest}`;
+  };
+  return {
+    manifest: plugin.manifest,
+    widgetModuleUrl: registerModule('widget', plugin.widgetCode),
+    settingsModuleUrl: plugin.settingsCode ? registerModule('settings', plugin.settingsCode) : undefined,
+    cssCode: plugin.cssCode,
+  };
+}
 
-  // 获取插件目录路径
+export function buildPluginModuleSource(code: string): string {
+  return [
+    "'use strict';",
+    `const pluginAPI = globalThis.${PLUGIN_API_GLOBAL};`,
+    "if (!pluginAPI) throw new Error('DesktopConsole plugin API is unavailable');",
+    'const { React, useState, useEffect, useCallback, useMemo, useRef, createElement, Fragment } = pluginAPI;',
+    'const module = { exports: {} };',
+    'const exports = module.exports;',
+    code,
+    'export default module.exports;',
+    '',
+  ].join('\n');
+}
+
+function loadRendererPluginData() {
+  pluginModules.clear();
+  return loadAllPlugins().map(rendererPluginData);
+}
+
+function registerPluginProtocol(): void {
+  if (pluginProtocolRegistered) return;
+  protocol.handle(PLUGIN_MODULE_SCHEME, (request) => {
+    try {
+      const requestUrl = new URL(request.url);
+      const segments = requestUrl.pathname.split('/').filter(Boolean);
+      if (requestUrl.hostname !== PLUGIN_MODULE_HOST || segments.length !== 2) {
+        return new Response('Not found', { status: 404 });
+      }
+      const pluginType = decodeURIComponent(segments[0]);
+      const kind = segments[1] === 'widget.js' ? 'widget' : segments[1] === 'settings.js' ? 'settings' : '';
+      if (!isSafeIdentifier(pluginType, 64) || !kind) return new Response('Not found', { status: 404 });
+      const record = pluginModules.get(`${pluginType}/${kind}`);
+      if (!record || requestUrl.searchParams.get('v') !== record.digest) {
+        return new Response('Not found', { status: 404 });
+      }
+      return new Response(record.source, {
+        status: 200,
+        headers: {
+          'Access-Control-Allow-Origin': '*',
+          'Cache-Control': 'no-store',
+          'Content-Type': 'text/javascript; charset=utf-8',
+          'X-Content-Type-Options': 'nosniff',
+        },
+      });
+    } catch {
+      return new Response('Bad request', { status: 400 });
+    }
+  });
+  pluginProtocolRegistered = true;
+}
+
+export function registerPluginHandlers(): void {
+  registerPluginProtocol();
+  ipcMain.handle('plugin:list', () => loadRendererPluginData());
   ipcMain.handle('plugin:getDir', () => {
     ensurePluginsDir();
     return getPluginsDir();
   });
-
-  // 重新加载插件（热重载）
-  ipcMain.handle('plugin:reload', () => {
-    const plugins = loadAllPlugins();
-    return plugins.map((p) => ({
-      manifest: p.manifest,
-      widgetCode: p.widgetCode,
-      settingsCode: p.settingsCode,
-      cssCode: p.cssCode,
-    }));
-  });
+  ipcMain.handle('plugin:reload', () => loadRendererPluginData());
 }

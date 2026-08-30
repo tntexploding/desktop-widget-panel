@@ -92,12 +92,12 @@ function WidgetContainer({ config, panelSettings, onRemove, onSettingsChange, on
   const SettingsPanel = settingsPanelRegistry[config.type];
 
   return (
-    <div className="widget-container" style={cssVars} onContextMenu={handleContextMenu}>
+    <section className="widget-container" style={cssVars} onContextMenu={handleContextMenu} aria-labelledby={`widget-title-${config.id}`}>
       <div className="widget-inner" style={bgImageStyle}>
         <div className="widget-header">
-          <span className="widget-title">{config.title}</span>
+          <span className="widget-title" id={`widget-title-${config.id}`}>{config.title}</span>
           <span className="widget-size">{config.colSpan}×{config.rowSpan}</span>
-          <button className="widget-remove" onClick={() => onRemove(config.id)}>×</button>
+          <button type="button" className="widget-remove" aria-label={`删除磁贴：${config.title}`} title="删除磁贴" onClick={() => onRemove(config.id)}>×</button>
         </div>
         <div
           className="widget-body"
@@ -130,7 +130,7 @@ function WidgetContainer({ config, panelSettings, onRemove, onSettingsChange, on
           onStyleChange={(s) => onSettingsChange(config.id, s)}
         />
       </ContextMenu>
-    </div>
+    </section>
   );
 }
 

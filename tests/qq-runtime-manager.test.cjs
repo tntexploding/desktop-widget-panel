@@ -10,7 +10,7 @@ const config = {
     installRoot: 'D:\\Apps\\AstrBot',
     healthHost: '127.0.0.1',
     healthPort: 6199,
-    startupTimeoutMs: 1000,
+    startupTimeoutMs: 5000,
     keepRunningInPersonalMode: true,
   },
   napCat: {
@@ -18,7 +18,7 @@ const config = {
     launcherExecutable: 'D:\\Apps\\NapCat\\NapCatWinBootMain.exe',
     quickLoginScript: 'D:\\Apps\\NapCat\\napcat.quick.bat',
     configDir: 'D:\\Apps\\NapCat\\config',
-    startupTimeoutMs: 1000,
+    startupTimeoutMs: 5000,
   },
   personalQQ: {
     executable: 'D:\\Program Files\\Tencent\\QQNT\\QQ.exe',
@@ -54,7 +54,11 @@ test('unsafe roots and remote health hosts block process mutation', () => {
   assert.deepEqual(validateQQRuntimeMutationConfig(config), []);
   const unsafe = JSON.parse(JSON.stringify(config));
   unsafe.astrBot.healthHost = '192.168.1.20';
+  unsafe.astrBot.healthPort = 70000;
+  unsafe.napCat.startupTimeoutMs = 1000;
   unsafe.napCat.installRoot = unsafe.personalQQ.processRoot;
   assert.ok(validateQQRuntimeMutationConfig(unsafe).some((error) => error.includes('回环地址')));
+  assert.ok(validateQQRuntimeMutationConfig(unsafe).some((error) => error.includes('1–65535')));
+  assert.ok(validateQQRuntimeMutationConfig(unsafe).some((error) => error.includes('5000–180000')));
   assert.ok(validateQQRuntimeMutationConfig(unsafe).some((error) => error.includes('不能重叠')));
 });

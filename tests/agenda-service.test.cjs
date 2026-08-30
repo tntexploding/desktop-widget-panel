@@ -1,6 +1,9 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { buildCourseOccurrences, parseTermScheduleRows, parseWeekSpec } = require('../dist/main/agenda-service');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { AgendaService, buildCourseOccurrences, parseTermScheduleRows, parseWeekSpec } = require('../dist/main/agenda-service');
 
 const term = {
   id: '2026-fall',
@@ -40,4 +43,30 @@ test('course rows become deterministic term occurrences', () => {
   assert.equal(items[0].start, '2026-08-31T02:05:00.000Z');
   assert.equal(items[1].title, '计算机网络');
   assert.equal(items[1].start, '2026-09-01T00:00:00.000Z');
+});
+
+test('invalid manual recurrence is treated as a single event instead of spinning', async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'desktop-console-agenda-'));
+  const widgetDir = path.join(dataDir, 'panel-data', 'widgets');
+  const now = new Date('2026-08-28T00:00:00.000Z');
+  fs.mkdirSync(widgetDir, { recursive: true });
+  fs.writeFileSync(path.join(widgetDir, 'calendar-1.json'), JSON.stringify({
+    type: 'calendar',
+    settings: {
+      events: [{
+        id: 'event-1',
+        title: '只出现一次',
+        start: '2026-08-28T01:00:00.000Z',
+        end: '2026-08-28T02:00:00.000Z',
+        recurrence: '__proto__',
+      }],
+    },
+  }));
+
+  try {
+    const snapshot = await new AgendaService({}, dataDir).getSnapshot(now, 20);
+    assert.equal(snapshot.upcoming.filter((item) => item.title === '只出现一次').length, 1);
+  } finally {
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
 });

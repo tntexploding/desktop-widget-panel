@@ -22,6 +22,7 @@ class BriefStore {
     this.retentionCount = Math.max(1, Math.min(1000, Math.trunc(retentionCount) || 24));
     if (databasePath !== ':memory:') fs.mkdirSync(path.dirname(databasePath), { recursive: true });
     this.database = new DatabaseSync(databasePath);
+    if (databasePath !== ':memory:') fs.chmodSync(databasePath, 0o600);
     this.database.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA busy_timeout = 5000;');
     this.database.exec(`
       CREATE TABLE IF NOT EXISTS brief_snapshots (

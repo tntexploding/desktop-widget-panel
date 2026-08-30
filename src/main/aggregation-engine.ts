@@ -91,6 +91,10 @@ function normalizeWhitespace(value: string): string {
   return value.replace(/\s+/g, ' ').trim();
 }
 
+function boundedMessageText(value: string): string {
+  return Array.from(normalizeWhitespace(value)).slice(0, 10_000).join('');
+}
+
 function normalizeKeyword(value: string): string {
   return normalizeWhitespace(value).toLocaleLowerCase('zh-CN');
 }
@@ -108,11 +112,11 @@ function normalizedKeywordSet(values: string[] | undefined): string[] {
 }
 
 export function extractQQMessageText(content: QQMessageLike['content']): string {
-  if (typeof content === 'string') return normalizeWhitespace(content.replace(/\[CQ:[^\]]+\]/g, ' '));
+  if (typeof content === 'string') return boundedMessageText(content.replace(/\[CQ:[^\]]+\]/g, ' '));
   if (!Array.isArray(content)) return '';
-  return normalizeWhitespace(content.map((segment) => {
+  return boundedMessageText(content.slice(0, 1000).map((segment) => {
     switch (segment.type) {
-      case 'text': return segment.text || '';
+      case 'text': return String(segment.text || '').slice(0, 10_000);
       case 'image': return '[图片]';
       case 'face': return '[表情]';
       case 'at': return segment.qq ? `@${segment.qq}` : '@成员';
@@ -129,14 +133,14 @@ export function normalizeGroupMessage(
   const sentAt = new Date(Number(message.time) * 1000);
   const text = extractQQMessageText(message.content);
   if (!Number.isFinite(sentAt.getTime()) || !text) return null;
-  const messageId = String(message.messageId);
+  const messageId = String(message.messageId).slice(0, 128);
   return {
     id: `${group.id}:${messageId}`,
     messageId,
     groupId: String(group.id),
-    groupName: group.name || `群 ${group.id}`,
-    senderId: String(message.senderId || ''),
-    senderName: normalizeWhitespace(message.senderName || '') || String(message.senderId || '未知成员'),
+    groupName: String(group.name || `群 ${group.id}`).slice(0, 256),
+    senderId: String(message.senderId || '').slice(0, 128),
+    senderName: (normalizeWhitespace(String(message.senderName || '')).slice(0, 256) || String(message.senderId || '未知成员').slice(0, 128)),
     text,
     sentAt: sentAt.toISOString(),
   };

@@ -101,12 +101,37 @@ test('aggregation service does not fetch before groups and Bot are ready', async
   }
 });
 
-test('aggregation service ignores malformed persisted entries and rewrites clean state', () => {
+test('aggregation service caps configured groups to protect the polling loop', async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'desktop-console-aggregation-cap-'));
+  let fetchCount = 0;
+  const manyGroups = Array.from({ length: 25 }, (_, index) => ({
+    id: String(10000 + index),
+    name: `群 ${index + 1}`,
+    enabled: true,
+    priority: 1,
+  }));
+  try {
+    const service = new InformationAggregationService(
+      { ...config, groups: manyGroups },
+      dataDir,
+      async () => { fetchCount += 1; return []; },
+    );
+    service.setRuntimeStatus(botStatus);
+    const snapshot = await service.syncNow();
+    assert.equal(fetchCount, 20);
+    assert.equal(snapshot.stats.configuredGroups, 20);
+    service.stop();
+  } finally {
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test('aggregation service ignores malformed and poison-keyed persisted entries and rewrites clean state', () => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'desktop-console-aggregation-corrupt-'));
   const stateDir = path.join(dataDir, 'panel-data', 'information-aggregation');
   const statePath = path.join(stateDir, 'state.json');
   fs.mkdirSync(stateDir, { recursive: true });
-  fs.writeFileSync(statePath, JSON.stringify({
+  const corruptState = {
     version: 1,
     messages: [
       null,
@@ -117,8 +142,12 @@ test('aggregation service ignores malformed persisted entries and rewrites clean
       },
     ],
     cursors: { bad: null },
-    feedback: { topics: { bad: { value: 'unexpected' } }, learnedKeywordWeights: { '': 99, 课程: 99 } },
-  }));
+    feedback: {
+      topics: JSON.parse('{"bad":{"value":"unexpected"},"__proto__":{"value":"interested","polluted":true}}'),
+      learnedKeywordWeights: JSON.parse('{"":99,"课程":99,"constructor":99}'),
+    },
+  };
+  fs.writeFileSync(statePath, JSON.stringify(corruptState));
 
   try {
     const service = new InformationAggregationService(config, dataDir, async () => []);
@@ -128,6 +157,9 @@ test('aggregation service ignores malformed persisted entries and rewrites clean
     assert.equal(persisted.messages.length, 1);
     assert.deepEqual(persisted.feedback.topics, {});
     assert.equal(persisted.feedback.learnedKeywordWeights.课程, 5);
+    assert.equal(Object.hasOwn(persisted.feedback.topics, '__proto__'), false);
+    assert.equal(Object.hasOwn(persisted.feedback.learnedKeywordWeights, 'constructor'), false);
+    assert.equal(Object.prototype.polluted, undefined);
   } finally {
     fs.rmSync(dataDir, { recursive: true, force: true });
   }

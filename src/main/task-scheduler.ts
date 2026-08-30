@@ -6,6 +6,13 @@ import * as https from 'https';
 import { exec, ChildProcess } from 'child_process';
 import { app } from 'electron';
 import { sendMessage } from './qq-bridge';
+import {
+  isRecord,
+  isSafeIdentifier,
+  jsonByteLengthWithin,
+  normalizeHttpUrl,
+  truncateText,
+} from './security-policy';
 
 // ===== 数据结构 =====
 
@@ -68,6 +75,149 @@ export interface TaskLogEntry {
   message: string;
 }
 
+const MAX_TASKS_PER_OWNER = 100;
+const MAX_TASK_OUTPUT_LENGTH = 256 * 1024;
+const MAX_LOG_MESSAGE_LENGTH = 32 * 1024;
+const MAX_LOG_FILE_BYTES = 16 * 1024 * 1024;
+
+function optionalString(value: unknown, maximumLength: number): string | undefined {
+  return typeof value === 'string' && value.length <= maximumLength ? value : undefined;
+}
+
+function requiredString(value: unknown, maximumLength: number): string | null {
+  return typeof value === 'string' && value.trim() && value.length <= maximumLength ? value : null;
+}
+
+function validTime(value: unknown): value is string {
+  if (typeof value !== 'string') return false;
+  const match = /^(\d{2}):(\d{2})$/.exec(value);
+  return Boolean(match) && Number(match![1]) <= 23 && Number(match![2]) <= 59;
+}
+
+function normalizeNotifyConfig(value: unknown): TaskNotifyConfig | null {
+  if (!isRecord(value)) return null;
+  const enabled = value.enabled === true;
+  const channel = value.channel === 'custom' ? 'custom' : value.channel === 'qq' ? 'qq' : null;
+  if (!channel) return null;
+  const qqTargetType = value.qqTargetType === 'private' ? 'private' : 'group';
+  const qqTargetId = optionalString(value.qqTargetId, 20);
+  const customMethod = value.customMethod === 'GET' ? 'GET' : 'POST';
+  const customUrlValue = optionalString(value.customUrl, 4096) || '';
+  const customUrl = customUrlValue
+    ? (normalizeHttpUrl(customUrlValue, { httpsOnlyForRemote: true }) || undefined)
+    : undefined;
+  if (enabled && channel === 'qq' && !/^\d{5,20}$/.test(qqTargetId || '')) return null;
+  if (enabled && channel === 'custom' && !customUrl) return null;
+
+  let customHeaders = optionalString(value.customHeaders, 16 * 1024);
+  if (customHeaders) {
+    try {
+      const parsed = JSON.parse(customHeaders);
+      if (!isRecord(parsed) || Object.keys(parsed).length > 64) return null;
+      const normalizedHeaders: Record<string, string> = {};
+      for (const [key, headerValue] of Object.entries(parsed)) {
+        if (!/^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,128}$/.test(key)
+          || ['host', 'content-length', 'transfer-encoding'].includes(key.toLowerCase())
+          || typeof headerValue !== 'string' || /[\r\n]/.test(headerValue) || headerValue.length > 4096) return null;
+        normalizedHeaders[key] = headerValue;
+      }
+      customHeaders = JSON.stringify(normalizedHeaders);
+    } catch {
+      return null;
+    }
+  }
+
+  return {
+    enabled,
+    channel,
+    qqTargetType,
+    qqTargetId,
+    customUrl,
+    customMethod,
+    customHeaders,
+    customBodyTemplate: optionalString(value.customBodyTemplate, 64 * 1024),
+    onStart: value.onStart === true,
+    onSuccess: value.onSuccess === true,
+    onError: value.onError === true,
+  };
+}
+
+export function normalizeTaskOwnerId(value: unknown): string | null {
+  return isSafeIdentifier(value) ? value : null;
+}
+
+export function normalizeTaskConfigs(value: unknown): TaskConfig[] | null {
+  if (!Array.isArray(value) || value.length > MAX_TASKS_PER_OWNER || !jsonByteLengthWithin(value, 2 * 1024 * 1024)) return null;
+  const tasks: TaskConfig[] = [];
+  const ids = new Set<string>();
+  for (const candidate of value) {
+    if (!isRecord(candidate) || !isSafeIdentifier(candidate.id) || ids.has(candidate.id)) return null;
+    const name = requiredString(candidate.name, 120);
+    const target = requiredString(candidate.target, 64 * 1024);
+    const targetType = ['file', 'url', 'command', 'qqmessage'].includes(String(candidate.targetType))
+      ? candidate.targetType as TaskConfig['targetType']
+      : null;
+    const triggerType = ['once', 'daily', 'weekly', 'interval'].includes(String(candidate.triggerType))
+      ? candidate.triggerType as TaskTriggerType
+      : null;
+    const notify = normalizeNotifyConfig(candidate.notify);
+    if (!name || !target || !targetType || !triggerType || !notify) return null;
+
+    let normalizedTarget = target;
+    if (targetType === 'url') {
+      const normalizedUrl = normalizeHttpUrl(target);
+      if (!normalizedUrl) return null;
+      normalizedTarget = normalizedUrl;
+    }
+    const qqMessageType = candidate.qqMessageType === 'private' ? 'private' : 'group';
+    const qqMessageTarget = optionalString(candidate.qqMessageTarget, 20);
+    if (targetType === 'qqmessage' && !/^\d{5,20}$/.test(qqMessageTarget || '')) return null;
+
+    let triggerTime: string | undefined;
+    let triggerDays: number[] | undefined;
+    let triggerInterval: number | undefined;
+    if (triggerType === 'once') {
+      triggerTime = optionalString(candidate.triggerTime, 64);
+      if (!triggerTime || Number.isNaN(new Date(triggerTime).getTime())) return null;
+    } else if (triggerType === 'daily' || triggerType === 'weekly') {
+      if (!validTime(candidate.triggerTime)) return null;
+      triggerTime = candidate.triggerTime;
+      if (triggerType === 'weekly') {
+        if (!Array.isArray(candidate.triggerDays)) return null;
+        triggerDays = [...new Set(candidate.triggerDays.map(Number))]
+          .filter((day) => Number.isInteger(day) && day >= 0 && day <= 6)
+          .sort();
+        if (triggerDays.length === 0) return null;
+      }
+    } else {
+      const interval = Number(candidate.triggerInterval);
+      if (!Number.isInteger(interval) || interval < 10 || interval > 31_536_000) return null;
+      triggerInterval = interval;
+    }
+
+    ids.add(candidate.id);
+    tasks.push({
+      id: candidate.id,
+      name,
+      enabled: candidate.enabled !== false,
+      target: normalizedTarget,
+      targetType,
+      args: optionalString(candidate.args, 16 * 1024),
+      workDir: optionalString(candidate.workDir, 4096),
+      qqMessageType,
+      qqMessageTarget,
+      triggerType,
+      triggerTime,
+      triggerDays,
+      triggerInterval,
+      notify,
+      syncToCalendar: candidate.syncToCalendar === true,
+      syncToLauncher: candidate.syncToLauncher === true,
+    });
+  }
+  return tasks;
+}
+
 // ===== 路径 =====
 const getTasksDir = () => path.join(app.getPath('userData'), 'panel-data', 'tasks');
 const getTaskLogPath = () => path.join(getTasksDir(), 'task-log.jsonl');
@@ -83,8 +233,23 @@ const MAX_LOG_LINES = 500;
 function appendLog(entry: TaskLogEntry) {
   ensureTasksDir();
   const logPath = getTaskLogPath();
-  const line = JSON.stringify(entry) + '\n';
-  fs.appendFileSync(logPath, line, 'utf-8');
+  const safeEntry: TaskLogEntry = {
+    taskId: truncateText(entry.taskId, 128),
+    taskName: truncateText(entry.taskName, 120),
+    timestamp: entry.timestamp,
+    event: entry.event,
+    message: truncateText(entry.message, MAX_LOG_MESSAGE_LENGTH),
+  };
+  const line = JSON.stringify(safeEntry) + '\n';
+  if (fs.existsSync(logPath)) {
+    const stat = fs.lstatSync(logPath);
+    if (!stat.isFile() || stat.isSymbolicLink()) throw new Error('任务日志不是普通文件');
+    if (stat.size > MAX_LOG_FILE_BYTES) {
+      fs.writeFileSync(logPath, line, { encoding: 'utf8', mode: 0o600 });
+      return;
+    }
+  }
+  fs.appendFileSync(logPath, line, { encoding: 'utf8', mode: 0o600 });
 
   // 定期截断
   try {
@@ -102,13 +267,24 @@ function readLogs(taskId?: string, limit = 100): TaskLogEntry[] {
   const logPath = getTaskLogPath();
   if (!fs.existsSync(logPath)) return [];
   try {
+    const stat = fs.lstatSync(logPath);
+    if (!stat.isFile() || stat.isSymbolicLink() || stat.size > MAX_LOG_FILE_BYTES) return [];
     const content = fs.readFileSync(logPath, 'utf-8');
     let entries = content.trim().split('\n')
       .filter(Boolean)
       .map((line) => { try { return JSON.parse(line); } catch { return null; } })
-      .filter(Boolean) as TaskLogEntry[];
+      .map((entry): TaskLogEntry | null => {
+        if (!isRecord(entry) || !isSafeIdentifier(entry.taskId)
+          || typeof entry.taskName !== 'string' || entry.taskName.length > 120
+          || typeof entry.timestamp !== 'string' || entry.timestamp.length > 64 || Number.isNaN(new Date(entry.timestamp).getTime())
+          || !['start', 'success', 'error', 'output'].includes(String(entry.event))
+          || typeof entry.message !== 'string' || entry.message.length > MAX_LOG_MESSAGE_LENGTH) return null;
+        return entry as unknown as TaskLogEntry;
+      })
+      .filter((entry): entry is TaskLogEntry => Boolean(entry));
     if (taskId) entries = entries.filter((e) => e.taskId === taskId);
-    return entries.slice(-limit);
+    const safeLimit = Math.max(1, Math.min(500, Math.trunc(Number(limit) || 100)));
+    return entries.slice(-safeLimit);
   } catch { return []; }
 }
 
@@ -144,7 +320,7 @@ async function sendNotification(
     const qqId = Number(notify.qqTargetId);
     if (!qqId) return;
 
-    const content = `[任务计划] ${task.name}\n${statusText}\n时间: ${now}${message ? '\n' + message : ''}`;
+    const content = truncateText(`[任务计划] ${task.name}\n${statusText}\n时间: ${now}${message ? '\n' + message : ''}`, 10_000);
 
     try {
       await sendMessage(qqType, qqId, content);
@@ -166,7 +342,8 @@ async function sendNotification(
 
     try {
       const method = notify.customMethod || 'POST';
-      const url = notify.customUrl;
+      const url = normalizeHttpUrl(notify.customUrl, { httpsOnlyForRemote: true });
+      if (!url) throw new Error('自定义通知 URL 无效');
       let headers: Record<string, string> = { 'Content-Type': 'application/json' };
       if (notify.customHeaders) {
         try { headers = { ...headers, ...JSON.parse(notify.customHeaders) }; } catch { /* ignore */ }
@@ -179,7 +356,7 @@ async function sendNotification(
         time: '{{time}}',
         message: '{{message}}',
       });
-      const body = formatNotifyBody(bodyTemplate, vars);
+      const body = truncateText(formatNotifyBody(bodyTemplate, vars), 256 * 1024);
 
       const urlObj = new URL(url);
       const mod = urlObj.protocol === 'https:' ? https : http;
@@ -193,10 +370,19 @@ async function sendNotification(
           headers: method === 'POST' ? { ...headers, 'Content-Length': String(Buffer.byteLength(body)) } : headers,
         };
         const req = mod.request(opts, (res) => {
-          res.resume();
-          res.on('end', () => resolve());
+          let responseBytes = 0;
+          res.on('data', (chunk: Buffer) => {
+            responseBytes += chunk.length;
+            if (responseBytes > 64 * 1024) req.destroy(new Error('通知响应超过 64 KB 限制'));
+          });
+          res.on('end', () => {
+            const statusCode = res.statusCode || 0;
+            if (statusCode >= 200 && statusCode < 300) resolve();
+            else reject(new Error(`通知接口返回 HTTP ${statusCode}`));
+          });
         });
         req.on('error', (e) => { console.error('[TaskScheduler] notify error:', e.message); reject(e); });
+        req.setTimeout(10_000, () => req.destroy(new Error('通知请求超时')));
         if (method === 'POST') req.write(body);
         req.end();
       });
@@ -216,7 +402,7 @@ async function executeTask(task: TaskConfig): Promise<{ success: boolean; output
       taskName: task.name,
       timestamp: new Date().toISOString(),
       event,
-      message,
+      message: truncateText(message, MAX_LOG_MESSAGE_LENGTH),
     };
     appendLog(entry);
     // 广播日志给渲染进程
@@ -260,7 +446,9 @@ async function executeTask(task: TaskConfig): Promise<{ success: boolean; output
     }
 
     if (task.targetType === 'url') {
-      await shell.openExternal(task.target);
+      const target = normalizeHttpUrl(task.target);
+      if (!target) throw new Error('任务 URL 无效');
+      await shell.openExternal(target);
       logEntry('success', '已打开 URL');
       await sendNotification(task, 'success', '');
       return { success: true, output: '已打开 URL' };
@@ -285,22 +473,23 @@ async function executeTask(task: TaskConfig): Promise<{ success: boolean; output
       if (task.workDir) opts.cwd = task.workDir;
       opts.windowsHide = true;
       opts.timeout = 300000; // 5 分钟超时
+      opts.maxBuffer = MAX_TASK_OUTPUT_LENGTH;
 
       const cmd = task.args ? `${task.target} ${task.args}` : task.target;
       const child = exec(cmd, opts, (error, stdout, stderr) => {
         runningProcesses.delete(task.id);
-        const output = String(stdout || '').trim();
-        const errMsg = String(stderr || '').trim();
+        const output = truncateText(String(stdout || '').trim(), MAX_TASK_OUTPUT_LENGTH);
+        const errMsg = truncateText(String(stderr || '').trim(), MAX_TASK_OUTPUT_LENGTH);
 
         if (error) {
           const msg = errMsg || error.message;
           logEntry('error', msg);
-          sendNotification(task, 'error', msg);
+          void sendNotification(task, 'error', msg);
           resolve({ success: false, output, error: msg });
         } else {
           if (output) logEntry('output', output);
           logEntry('success', '执行完成');
-          sendNotification(task, 'success', output ? output.slice(0, 200) : '');
+          void sendNotification(task, 'success', output ? output.slice(0, 200) : '');
           resolve({ success: true, output });
         }
       });
@@ -470,6 +659,11 @@ function mergeRuntimeState(tasks: TaskConfig[], previousTasks: TaskConfig[] = []
 }
 
 function replaceTaskGroup(ownerId: string, tasks: TaskConfig[]) {
+  const otherTaskIds = new Set(Array.from(taskGroups.entries())
+    .filter(([existingOwner]) => existingOwner !== ownerId)
+    .flatMap(([, existingTasks]) => existingTasks.map((task) => task.id)));
+  const duplicate = tasks.find((task) => otherTaskIds.has(task.id));
+  if (duplicate) throw new Error(`任务 ID 与其他磁贴冲突：${duplicate.id}`);
   const previousTasks = taskGroups.get(ownerId) || [];
   const nextIds = new Set(tasks.map((task) => task.id));
   for (const previous of previousTasks) {
@@ -480,8 +674,11 @@ function replaceTaskGroup(ownerId: string, tasks: TaskConfig[]) {
 }
 
 export function startScheduler(ownerId: string, tasks: TaskConfig[]) {
-  taskGroupRefCounts.set(ownerId, (taskGroupRefCounts.get(ownerId) || 0) + 1);
-  replaceTaskGroup(ownerId, tasks);
+  const safeOwnerId = normalizeTaskOwnerId(ownerId);
+  const safeTasks = normalizeTaskConfigs(tasks);
+  if (!safeOwnerId || !safeTasks) throw new Error('任务计划数据无效或超过安全限制');
+  replaceTaskGroup(safeOwnerId, safeTasks);
+  taskGroupRefCounts.set(safeOwnerId, (taskGroupRefCounts.get(safeOwnerId) || 0) + 1);
   if (schedulerTimer) clearInterval(schedulerTimer);
   schedulerTimer = setInterval(checkAndRunTasks, 1000);
   console.log(`[TaskScheduler] started with ${currentTasks.length} task(s) from ${taskGroups.size} owner(s)`);
@@ -489,6 +686,9 @@ export function startScheduler(ownerId: string, tasks: TaskConfig[]) {
 
 export function stopScheduler(ownerId?: string) {
   if (ownerId) {
+    const safeOwnerId = normalizeTaskOwnerId(ownerId);
+    if (!safeOwnerId) return;
+    ownerId = safeOwnerId;
     const currentRefs = taskGroupRefCounts.get(ownerId);
     if (!currentRefs) return;
 
@@ -529,10 +729,16 @@ export function stopScheduler(ownerId?: string) {
 }
 
 export function updateSchedulerTasks(ownerId: string, tasks: TaskConfig[]) {
-  replaceTaskGroup(ownerId, tasks);
+  const safeOwnerId = normalizeTaskOwnerId(ownerId);
+  const safeTasks = normalizeTaskConfigs(tasks);
+  if (!safeOwnerId || !safeTasks || !taskGroupRefCounts.has(safeOwnerId)) {
+    throw new Error('任务计划数据无效或调度器尚未启动');
+  }
+  replaceTaskGroup(safeOwnerId, safeTasks);
 }
 
 export function runTaskNow(taskId: string): Promise<{ success: boolean; output: string; error?: string }> {
+  if (!isSafeIdentifier(taskId)) return Promise.resolve({ success: false, output: '', error: 'Invalid task ID' });
   const task = currentTasks.find((t) => t.id === taskId);
   if (!task) return Promise.resolve({ success: false, output: '', error: 'Task not found' });
   task.lastRun = new Date().toISOString();
@@ -541,7 +747,7 @@ export function runTaskNow(taskId: string): Promise<{ success: boolean; output: 
   broadcastTaskUpdate(task);
   return executeTask(task).then((result) => {
     task.status = result.success ? 'success' : 'error';
-    task.lastResult = result.success ? result.output : (result.error || '');
+    task.lastResult = truncateText(result.success ? result.output : (result.error || ''), MAX_TASK_OUTPUT_LENGTH);
     task.nextRun = getNextRunTime(task)?.toISOString();
     broadcastTaskUpdate(task);
     return result;
@@ -549,10 +755,11 @@ export function runTaskNow(taskId: string): Promise<{ success: boolean; output: 
 }
 
 export function getTaskLogs(taskId?: string, limit?: number): TaskLogEntry[] {
-  return readLogs(taskId, limit);
+  return readLogs(taskId && isSafeIdentifier(taskId) ? taskId : undefined, limit);
 }
 
 export function killTask(taskId: string): boolean {
+  if (!isSafeIdentifier(taskId)) return false;
   const child = runningProcesses.get(taskId);
   if (child) {
     try { child.kill(); } catch { /* ignore */ }

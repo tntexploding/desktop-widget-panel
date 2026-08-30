@@ -54,7 +54,6 @@ function App() {
   const [panelMenuVisible, setPanelMenuVisible] = useState(false);
   const appRef = useRef<HTMLDivElement>(null);
   const saveTimerRef = useRef<NodeJS.Timeout | null>(null);
-  const panelSaveTimerRef = useRef<NodeJS.Timeout | null>(null);
   const isDraggingRef = useRef(false);
 
   // 监听窗口大小变化
@@ -66,49 +65,66 @@ function App() {
 
   // 启动时加载插件 + 布局 + 面板设置
   useEffect(() => {
+    let cancelled = false;
     const loadData = async () => {
       // 1. 先加载插件，注册到 widgetRegistry
       try {
         const plugins = await loadAllPlugins();
-        if (plugins.length > 0) {
+        if (!cancelled && plugins.length > 0) {
           registerPlugins(plugins);
         }
       } catch (e) {
         console.error('[App] failed to load plugins:', e);
       }
+      if (cancelled) return;
 
       // 2. 再加载布局（此时插件组件已注册，可以正常渲染）
-      if (window.electronAPI?.loadLayout) {
-        const data = await window.electronAPI.loadLayout();
-        if (data && data.widgets && data.widgets.length > 0) {
-          const loadedWidgets = data.widgets.map((w: any) => ({
-            id: w.id,
-            type: w.type,
-            title: w.title,
-            gridColumn: w.x,
-            gridRow: w.y,
-            colSpan: w.w,
-            rowSpan: w.h,
-            settings: w.settings || {},
-          }));
-          setWidgets(loadedWidgets);
-          setLayouts(toLayout(loadedWidgets));
+      try {
+        if (window.electronAPI?.loadLayout) {
+          const data = await window.electronAPI.loadLayout();
+          if (!cancelled && data && Array.isArray(data.widgets) && data.widgets.length > 0) {
+            const loadedWidgets = data.widgets.map((w: any) => ({
+              id: w.id,
+              type: w.type,
+              title: w.title,
+              gridColumn: w.x,
+              gridRow: w.y,
+              colSpan: w.w,
+              rowSpan: w.h,
+              settings: w.settings || {},
+            }));
+            setWidgets(loadedWidgets);
+            setLayouts(toLayout(loadedWidgets));
+          }
         }
+      } catch (e) {
+        console.error('[App] failed to load layout:', e);
       }
-      if (window.electronAPI?.loadPanelSettings) {
-        const saved = await window.electronAPI.loadPanelSettings();
-        if (saved) {
-          setPanelSettings({ ...defaultPanelSettings, ...saved });
+      if (cancelled) return;
+
+      try {
+        if (window.electronAPI?.loadPanelSettings) {
+          const saved = await window.electronAPI.loadPanelSettings();
+          if (!cancelled && saved) {
+            setPanelSettings({ ...defaultPanelSettings, ...saved });
+          }
         }
+      } catch (e) {
+        console.error('[App] failed to load panel settings:', e);
       }
-      setLoaded(true);
+      if (!cancelled) setLoaded(true);
     };
-    loadData();
+    void loadData();
+    return () => { cancelled = true; };
+  }, []);
+
+  useEffect(() => () => {
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
   }, []);
 
   // 防抖保存：布局变化后 1 秒自动保存
   const saveToFile = useCallback((currentWidgets: WidgetConfig[]) => {
-    if (!window.electronAPI?.saveLayout) return;
+    if (!loaded || !window.electronAPI?.saveLayout) return;
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
     saveTimerRef.current = setTimeout(() => {
       // 保存布局位置
@@ -132,7 +148,7 @@ function App() {
         });
       }
     }, 1000);
-  }, []);
+  }, [loaded]);
 
   // 计算正方形单元格边长
   // GAP=0, PAD=0, 所以 cellSize = gridWidth / COLS
@@ -277,11 +293,9 @@ function App() {
   const gb = parseInt(gridColor.slice(5, 7), 16) || 0;
   const gridStroke = `rgba(${gr}, ${gg}, ${gb}, ${gridOpacity})`;
 
-  // 保存面板设置：立即保存 + 防抖避免频繁写入
+  // 保存面板设置：立即保存，确保不会因窗口关闭而丢失。
   const savePanelSettingsToFile = useCallback((settings: PanelSettings) => {
     if (!window.electronAPI?.savePanelSettings) return;
-    if (panelSaveTimerRef.current) clearTimeout(panelSaveTimerRef.current);
-    // 立即保存一次，确保不会因窗口关闭而丢失
     window.electronAPI.savePanelSettings(settings);
   }, []);
 
@@ -418,11 +432,18 @@ function App() {
 
       {/* 添加磁贴按钮 */}
       <div className="add-widget-area">
-        <button className="add-btn" onClick={() => setShowMenu(!showMenu)}>+</button>
+        <button
+          type="button"
+          className="add-btn"
+          aria-label="添加磁贴"
+          aria-expanded={showMenu}
+          aria-controls="add-widget-menu"
+          onClick={() => setShowMenu(!showMenu)}
+        >+</button>
         {showMenu && (
-          <div className="add-menu">
+          <div className="add-menu" id="add-widget-menu" role="menu" aria-label="可添加的磁贴">
             {widgetTypes.map((w) => (
-              <button key={w.type} className="add-menu-item" onClick={() => addWidget(w.type)}>
+              <button type="button" role="menuitem" key={w.type} className="add-menu-item" onClick={() => addWidget(w.type)}>
                 {w.label}
               </button>
             ))}

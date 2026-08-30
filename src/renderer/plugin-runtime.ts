@@ -1,8 +1,8 @@
 import React from 'react';
 
-// ===== 插件沙箱执行环境 =====
-// 插件 JS 通过 Function 构造器在受限环境中执行
-// 插件可以访问 React 和一组预定义的工具函数
+// ===== 受信任的本地插件执行环境 =====
+// 专用模块协议只提供经过主进程校验的本地脚本，但这不构成安全沙箱：
+// 插件仍可访问浏览器全局对象和 preload 暴露的能力。只执行用户已审查的插件。
 
 export interface PluginData {
   manifest: {
@@ -17,8 +17,8 @@ export interface PluginData {
     minRowSpan?: number;
     defaultSettings?: Record<string, any>;
   };
-  widgetCode: string;
-  settingsCode?: string;
+  widgetModuleUrl: string;
+  settingsModuleUrl?: string;
   cssCode?: string;
 }
 
@@ -36,7 +36,7 @@ export interface LoadedPlugin {
 
 // 插件可用的 API
 function createPluginAPI() {
-  return {
+  return Object.freeze({
     React,
     useState: React.useState,
     useEffect: React.useEffect,
@@ -45,36 +45,36 @@ function createPluginAPI() {
     useRef: React.useRef,
     createElement: React.createElement,
     Fragment: React.Fragment,
-  };
+  });
 }
 
-// 执行插件代码，返回导出的组件
-function executePluginCode(code: string, pluginType: string): any {
-  const api = createPluginAPI();
+type PluginRuntimeGlobal = typeof globalThis & {
+  __DESKTOP_CONSOLE_PLUGIN_API__?: ReturnType<typeof createPluginAPI>;
+};
 
-  // 构建模块环境
-  // 插件代码应该是一个立即执行函数，返回 { Widget, SettingsPanel? }
-  // 或者使用 module.exports / exports 模式
-  const moduleObj = { exports: {} as any };
-  const exportsObj = moduleObj.exports;
+function ensurePluginAPI(): void {
+  const runtimeGlobal = globalThis as PluginRuntimeGlobal;
+  if (runtimeGlobal.__DESKTOP_CONSOLE_PLUGIN_API__) return;
+  Object.defineProperty(runtimeGlobal, '__DESKTOP_CONSOLE_PLUGIN_API__', {
+    value: createPluginAPI(),
+    configurable: false,
+    enumerable: false,
+    writable: false,
+  });
+}
 
+// 插件作为主进程白名单协议提供的 ES module 加载；不需要 eval/Function。
+async function importPluginModule(moduleUrl: string, pluginType: string): Promise<any> {
   try {
-    const fn = new Function(
-      'module', 'exports', 'React',
-      'useState', 'useEffect', 'useCallback', 'useMemo', 'useRef',
-      'createElement', 'Fragment',
-      code
-    );
-
-    fn(
-      moduleObj, exportsObj, api.React,
-      api.useState, api.useEffect, api.useCallback, api.useMemo, api.useRef,
-      api.createElement, api.Fragment,
-    );
-
-    return moduleObj.exports;
+    const parsed = new URL(moduleUrl);
+    if (parsed.protocol !== 'desktop-console-plugin:' || parsed.hostname !== 'runtime') {
+      throw new Error('插件模块地址无效');
+    }
+    ensurePluginAPI();
+    const namespace = await import(/* @vite-ignore */ parsed.toString());
+    return namespace.default;
   } catch (e: any) {
-    console.error(`[Plugin Runtime] failed to execute plugin ${pluginType}:`, e.message);
+    console.error(`[Plugin Runtime] failed to import plugin ${pluginType}:`, e?.message || 'unknown error');
     return null;
   }
 }
@@ -108,15 +108,15 @@ function createErrorWidget(pluginType: string, error: string): React.ComponentTy
 }
 
 // ===== 加载单个插件 =====
-export function loadPlugin(data: PluginData): LoadedPlugin {
-  const { manifest, widgetCode, settingsCode, cssCode } = data;
+export async function loadPlugin(data: PluginData): Promise<LoadedPlugin> {
+  const { manifest, widgetModuleUrl, settingsModuleUrl, cssCode } = data;
 
   // 注入 CSS
   injectCSS(cssCode, manifest.type);
 
   // 加载主组件
   let Widget: React.ComponentType<any>;
-  const widgetExports = executePluginCode(widgetCode, manifest.type);
+  const widgetExports = await importPluginModule(widgetModuleUrl, manifest.type);
 
   if (!widgetExports) {
     Widget = createErrorWidget(manifest.type, '代码执行失败');
@@ -133,8 +133,8 @@ export function loadPlugin(data: PluginData): LoadedPlugin {
 
   // 加载设置面板（可选）
   let SettingsPanel: React.ComponentType<any> | undefined;
-  if (settingsCode) {
-    const settingsExports = executePluginCode(settingsCode, manifest.type + ':settings');
+  if (settingsModuleUrl) {
+    const settingsExports = await importPluginModule(settingsModuleUrl, manifest.type + ':settings');
     if (settingsExports) {
       if (typeof settingsExports === 'function') {
         SettingsPanel = settingsExports;
@@ -170,7 +170,7 @@ export async function loadAllPlugins(): Promise<LoadedPlugin[]> {
     const loaded: LoadedPlugin[] = [];
     for (const data of pluginDataList) {
       try {
-        const plugin = loadPlugin(data);
+        const plugin = await loadPlugin(data);
         loaded.push(plugin);
         console.log(`[Plugin Runtime] registered: ${plugin.type} (${plugin.label})`);
       } catch (e: any) {

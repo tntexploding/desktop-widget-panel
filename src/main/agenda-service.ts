@@ -36,6 +36,13 @@ interface CalendarEventLike {
   recurrence?: 'none' | 'daily' | 'weekly' | 'monthly' | 'yearly' | 'persistent';
 }
 
+const VALID_RECURRENCES = new Set<NonNullable<CalendarEventLike['recurrence']>>([
+  'none', 'daily', 'weekly', 'monthly', 'yearly', 'persistent',
+]);
+const MAX_MANUAL_EVENTS = 1000;
+const MAX_WIDGET_FILE_BYTES = 2 * 1024 * 1024;
+const MAX_TIMETABLE_BYTES = 50 * 1024 * 1024;
+
 const DAY_LABELS: Record<string, number> = {
   星期一: 1,
   星期二: 2,
@@ -264,20 +271,23 @@ function advanceRecurring(date: Date, recurrence: NonNullable<CalendarEventLike[
 }
 
 function expandManualEvent(event: CalendarEventLike, rangeStart: Date, rangeEnd: Date): AgendaItem[] {
-  if (!event.title || !event.start) return [];
+  if (typeof event.title !== 'string' || !event.title.trim() || event.title.length > 240
+    || typeof event.start !== 'string' || event.start.length > 64) return [];
   const originalStart = new Date(event.start);
   const originalEnd = new Date(event.end || event.start);
   if (Number.isNaN(originalStart.getTime()) || Number.isNaN(originalEnd.getTime())) return [];
   const duration = Math.max(0, originalEnd.getTime() - originalStart.getTime());
-  const recurrence = event.recurrence || 'none';
+  const recurrence = VALID_RECURRENCES.has(event.recurrence || 'none') ? (event.recurrence || 'none') : 'none';
+  const title = event.title.trim();
+  const description = typeof event.description === 'string' ? event.description.slice(0, 4000) : undefined;
 
   if (recurrence === 'none') {
     if (originalEnd < rangeStart || originalStart > rangeEnd) return [];
     return [{
       id: `manual-${event.id || originalStart.getTime()}`,
       source: 'manual',
-      title: event.title,
-      description: event.description,
+      title,
+      description,
       start: originalStart.toISOString(),
       end: originalEnd.toISOString(),
       ongoing: false,
@@ -298,8 +308,8 @@ function expandManualEvent(event: CalendarEventLike, rangeStart: Date, rangeEnd:
       result.push({
         id: `manual-${event.id || originalStart.getTime()}-${instanceStart.getTime()}`,
         source: 'manual',
-        title: event.title,
-        description: event.description,
+        title,
+        description,
         start: instanceStart.toISOString(),
         end: instanceEnd.toISOString(),
         ongoing: false,
@@ -318,13 +328,21 @@ function readManualCalendarEvents(userDataPath: string, now: Date): AgendaItem[]
   const rangeEnd = new Date(now.getTime() + 180 * 24 * 60 * 60 * 1000);
   const items: AgendaItem[] = [];
 
-  for (const name of fs.readdirSync(widgetsDir)) {
+  for (const name of fs.readdirSync(widgetsDir).slice(0, 256)) {
+    if (items.length >= MAX_MANUAL_EVENTS) break;
     if (!name.toLowerCase().endsWith('.json')) continue;
     try {
-      const widget = JSON.parse(fs.readFileSync(path.join(widgetsDir, name), 'utf8'));
+      const widgetPath = path.join(widgetsDir, name);
+      const stat = fs.statSync(widgetPath);
+      if (!stat.isFile() || stat.size > MAX_WIDGET_FILE_BYTES) continue;
+      const widget = JSON.parse(fs.readFileSync(widgetPath, 'utf8'));
       if (widget?.type !== 'calendar' || !Array.isArray(widget?.settings?.events)) continue;
-      for (const event of widget.settings.events as CalendarEventLike[]) {
+      for (const event of (widget.settings.events as CalendarEventLike[]).slice(0, MAX_MANUAL_EVENTS - items.length)) {
         items.push(...expandManualEvent(event, rangeStart, rangeEnd));
+        if (items.length >= MAX_MANUAL_EVENTS) {
+          items.length = MAX_MANUAL_EVENTS;
+          break;
+        }
       }
     } catch {
       // 单个损坏的磁贴文件不应阻断统一日程。
@@ -380,6 +398,7 @@ export class AgendaService {
     if (!term) return { items: [], warnings: ['尚未配置学期课表'], maxWeek: 0 };
 
     const stat = await fs.promises.stat(term.sourcePath);
+    if (!stat.isFile() || stat.size > MAX_TIMETABLE_BYTES) throw new Error('课表必须是 50 MB 以内的普通文件');
     if (stat.mtimeMs === this.cachedSourceMtime) {
       return { items: this.cachedItems, warnings: this.cachedWarnings, maxWeek: this.cachedMaxWeek };
     }
@@ -429,17 +448,21 @@ export class AgendaService {
 
     const term = this.config.term;
     if (term) {
-      const today = dateOnlyInTimezone(now, term.timezone);
-      const dayOffset = dateDifference(today, term.weekOneMonday);
-      const calculatedWeek = Math.floor(dayOffset / 7) + 1;
-      const phase = dayOffset < 0 ? 'before' : (maxWeek > 0 && calculatedWeek > maxWeek ? 'after' : 'active');
-      snapshot.term = {
-        id: term.id,
-        label: term.label,
-        weekOneMonday: term.weekOneMonday,
-        currentWeek: phase === 'active' ? calculatedWeek : null,
-        phase,
-      };
+      try {
+        const today = dateOnlyInTimezone(now, term.timezone);
+        const dayOffset = dateDifference(today, term.weekOneMonday);
+        const calculatedWeek = Math.floor(dayOffset / 7) + 1;
+        const phase = dayOffset < 0 ? 'before' : (maxWeek > 0 && calculatedWeek > maxWeek ? 'after' : 'active');
+        snapshot.term = {
+          id: term.id,
+          label: term.label,
+          weekOneMonday: term.weekOneMonday,
+          currentWeek: phase === 'active' ? calculatedWeek : null,
+          phase,
+        };
+      } catch (error: any) {
+        snapshot.warnings.push(`学期时区或日期配置无效：${error?.message || '未知错误'}`);
+      }
     }
 
     return snapshot;

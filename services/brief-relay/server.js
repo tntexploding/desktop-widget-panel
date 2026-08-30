@@ -297,6 +297,7 @@ function createRelayServer(config, dependencies = {}) {
 }
 
 if (require.main === module) {
+  process.umask(0o077);
   let application;
   try {
     const config = loadServerConfig();

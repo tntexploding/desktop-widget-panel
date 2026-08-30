@@ -38,8 +38,14 @@ function clamp(value: number, minimum: number, maximum: number): number {
   return Math.min(maximum, Math.max(minimum, value));
 }
 
-function clean(value: unknown, fallback = ''): string {
-  return typeof value === 'string' ? value.trim() : fallback;
+function clean(value: unknown, fallback = '', maximumLength = 4096): string {
+  if (typeof value !== 'string') return fallback;
+  return Array.from(value.trim()).slice(0, maximumLength).join('');
+}
+
+function cleanTextList(value: unknown, maximumItems = 100, maximumLength = 100): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.slice(0, maximumItems).map((item) => clean(item, '', maximumLength)).filter(Boolean);
 }
 
 function numberValue(value: unknown, fallback: number, minimum: number, maximum: number): number {
@@ -76,7 +82,7 @@ export function createPersonalConfigDraft(config: PersonalConfig): PersonalConfi
         weekOneMonday: term.weekOneMonday || '',
         sourcePath: term.sourcePath || '',
         sheetName: term.sheetName || '',
-        periods: Object.fromEntries(Object.entries(term.periods || DEFAULT_PERIODS).map(([key, period]) => [key, { ...period }])),
+        periods: Object.fromEntries(Object.entries(term.periods || DEFAULT_PERIODS).slice(0, 24).map(([key, period]) => [key, { ...period }])),
       } : null,
     },
     qqRuntime: {
@@ -111,16 +117,16 @@ export function createPersonalConfigDraft(config: PersonalConfig): PersonalConfi
       topicWindowMinutes: aggregation?.topicWindowMinutes || 120,
       maxStoredMessages: aggregation?.maxStoredMessages || 5000,
       maxTopics: aggregation?.maxTopics || 30,
-      groups: (aggregation?.groups || []).map((group) => ({
+      groups: (aggregation?.groups || []).slice(0, 20).map((group) => ({
         id: String(group.id || ''),
         name: group.name || '',
         enabled: group.enabled !== false,
         priority: Number(group.priority) || 1,
       })),
       interests: {
-        positiveKeywords: [...(aggregation?.interests?.positiveKeywords || [])],
-        negativeKeywords: [...(aggregation?.interests?.negativeKeywords || [])],
-        announcementKeywords: [...(aggregation?.interests?.announcementKeywords || [])],
+        positiveKeywords: [...(aggregation?.interests?.positiveKeywords || [])].slice(0, 100),
+        negativeKeywords: [...(aggregation?.interests?.negativeKeywords || [])].slice(0, 100),
+        announcementKeywords: [...(aggregation?.interests?.announcementKeywords || [])].slice(0, 100),
       },
     },
     briefRelay: {
@@ -142,17 +148,17 @@ export function normalizePersonalConfigDraft(draft: PersonalConfigDraft, current
   return {
     agenda: {
       term: term ? {
-        id: clean(term.id, 'current-term'),
-        label: clean(term.label, '当前学期'),
-        timezone: clean(term.timezone, 'Asia/Shanghai'),
-        utcOffset: clean(term.utcOffset, '+08:00'),
-        weekOneMonday: clean(term.weekOneMonday),
+        id: clean(term.id, 'current-term', 64),
+        label: clean(term.label, '当前学期', 120),
+        timezone: clean(term.timezone, 'Asia/Shanghai', 64),
+        utcOffset: clean(term.utcOffset, '+08:00', 16),
+        weekOneMonday: clean(term.weekOneMonday, '', 16),
         sourcePath: clean(term.sourcePath),
-        sheetName: clean(term.sheetName) || undefined,
-        periods: Object.fromEntries(Object.entries(term.periods || DEFAULT_PERIODS).map(([key, period]) => [clean(key), {
-          start: clean(period?.start),
-          end: clean(period?.end),
-        }])),
+        sheetName: clean(term.sheetName, '', 100) || undefined,
+        periods: Object.fromEntries(Object.entries(term.periods || DEFAULT_PERIODS).slice(0, 24).map(([key, period]) => [clean(key, '', 32), {
+          start: clean(period?.start, '', 16),
+          end: clean(period?.end, '', 16),
+        }]).filter(([key]) => Boolean(key))),
       } : undefined,
     },
     qqRuntime: {
@@ -161,7 +167,7 @@ export function normalizePersonalConfigDraft(draft: PersonalConfigDraft, current
       astrBot: {
         executable: clean(runtime?.astrBot?.executable),
         installRoot: clean(runtime?.astrBot?.installRoot),
-        healthHost: clean(runtime?.astrBot?.healthHost, '127.0.0.1'),
+        healthHost: clean(runtime?.astrBot?.healthHost, '127.0.0.1', 255),
         healthPort: numberValue(runtime?.astrBot?.healthPort, 6199, 1, 65535),
         startupTimeoutMs: numberValue(runtime?.astrBot?.startupTimeoutMs, 45000, 5000, 180000),
         keepRunningInPersonalMode: runtime?.astrBot?.keepRunningInPersonalMode !== false,
@@ -187,22 +193,25 @@ export function normalizePersonalConfigDraft(draft: PersonalConfigDraft, current
       topicWindowMinutes: numberValue(aggregation?.topicWindowMinutes, 120, 10, 1440),
       maxStoredMessages: numberValue(aggregation?.maxStoredMessages, 5000, 100, 50000),
       maxTopics: numberValue(aggregation?.maxTopics, 30, 1, 100),
-      groups: (aggregation?.groups || []).map((group) => ({
-        id: clean(group.id),
-        name: clean(group.name) || `群 ${clean(group.id)}`,
-        enabled: group.enabled !== false,
-        priority: numberValue(group.priority, 1, 0.5, 5),
-      })),
+      groups: (Array.isArray(aggregation?.groups) ? aggregation.groups : [])
+        .filter((group) => group && typeof group === 'object' && !Array.isArray(group))
+        .slice(0, 20)
+        .map((group) => ({
+          id: clean(group.id, '', 20),
+          name: clean(group.name, '', 120) || `群 ${clean(group.id, '', 20)}`,
+          enabled: group.enabled !== false,
+          priority: numberValue(group.priority, 1, 0.5, 5),
+        })),
       interests: {
-        positiveKeywords: (aggregation?.interests?.positiveKeywords || []).map((item) => clean(item)).filter(Boolean),
-        negativeKeywords: (aggregation?.interests?.negativeKeywords || []).map((item) => clean(item)).filter(Boolean),
-        announcementKeywords: (aggregation?.interests?.announcementKeywords || []).map((item) => clean(item)).filter(Boolean),
+        positiveKeywords: cleanTextList(aggregation?.interests?.positiveKeywords),
+        negativeKeywords: cleanTextList(aggregation?.interests?.negativeKeywords),
+        announcementKeywords: cleanTextList(aggregation?.interests?.announcementKeywords),
       },
     },
     briefRelay: {
       enabled: relay?.enabled === true,
-      endpoint: clean(relay?.endpoint),
-      writeToken: submittedRelayToken || currentConfig?.briefRelay?.writeToken || '',
+      endpoint: clean(relay?.endpoint, '', 2048),
+      writeToken: clean(submittedRelayToken || currentConfig?.briefRelay?.writeToken || '', '', 512),
       requestTimeoutMs: numberValue(relay?.requestTimeoutMs, 10000, 3000, 60000),
     },
   };
