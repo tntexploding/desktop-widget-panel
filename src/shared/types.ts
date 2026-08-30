@@ -1,6 +1,15 @@
 // ElectronAPI 完整类型（与 preload/index.ts 一一对应）
 export interface ElectronAPI {
   platform: string;
+  // 桌面常驻运行与运维
+  getDesktopRuntimeSnapshot: () => Promise<DesktopRuntimeSnapshot>;
+  updateDesktopRuntimeSettings: (patch: Partial<DesktopRuntimeSettings>) => Promise<DesktopRuntimeUpdateResult>;
+  createDesktopBackup: () => Promise<DesktopBackupResult>;
+  revealDesktopRuntimePath: (target: 'data' | 'backups' | 'logs') => Promise<{ success: boolean; error?: string }>;
+  restartDesktopApp: () => Promise<{ success: boolean }>;
+  reportRendererError: (data: { message: string; stack?: string; source?: string }) => Promise<{ success: boolean }>;
+  onDesktopRuntimeSnapshot: (callback: (data: DesktopRuntimeSnapshot) => void) => () => void;
+  onOpenRuntimeCenter: (callback: () => void) => () => void;
   // 系统监控
   startMonitor: () => Promise<any>;
   stopMonitor: () => Promise<any>;
@@ -86,6 +95,71 @@ export interface ElectronAPI {
   runAggregationSimulation: (request: AggregationSimulationRequest) => Promise<AggregationSimulationResult>;
   importAggregationSimulationSource: () => Promise<AggregationSimulationImportResult>;
   exportAggregationSimulation: (data: AggregationSimulationExport) => Promise<AggregationSimulationExportResult>;
+}
+
+export interface DesktopRuntimeSettings {
+  schemaVersion: 1;
+  launchAtLogin: boolean;
+  startHidden: boolean;
+  closeToTray: boolean;
+  alwaysOnTop: boolean;
+  restoreOnCrash: boolean;
+  automaticDailyBackup: boolean;
+  onboardingVersion: number;
+}
+
+export interface DesktopRuntimeSession {
+  schemaVersion: 1;
+  cleanExit: boolean;
+  startedAt: string;
+  endedAt?: string;
+  appVersion: string;
+  pid: number;
+}
+
+export interface DesktopRuntimeSnapshot {
+  appName: string;
+  appVersion: string;
+  packaged: boolean;
+  singleInstance: true;
+  settings: DesktopRuntimeSettings;
+  onboardingRequired: boolean;
+  launchAtLogin: {
+    supported: boolean;
+    enabled: boolean;
+    reason?: string;
+  };
+  session: {
+    previousExit: 'first-run' | 'clean' | 'unclean' | 'unknown';
+    startedAt: string;
+  };
+  backup: {
+    count: number;
+    latestCreatedAt?: string;
+    latestPath?: string;
+  };
+  paths: {
+    dataDirectory: string;
+    backupDirectory: string;
+    logFile: string;
+  };
+  warnings: string[];
+}
+
+export interface DesktopRuntimeUpdateResult {
+  success: boolean;
+  snapshot: DesktopRuntimeSnapshot;
+  error?: string;
+}
+
+export interface DesktopBackupResult {
+  success: boolean;
+  backupPath?: string;
+  createdAt?: string;
+  fileCount?: number;
+  totalBytes?: number;
+  warnings?: string[];
+  error?: string;
 }
 
 export interface AgendaItem {

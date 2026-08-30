@@ -5,21 +5,30 @@ import 'react-grid-layout/css/styles.css';
 import 'react-resizable/css/styles.css';
 import './App.css';
 import { WidgetConfig, PanelSettings, defaultPanelSettings } from '../shared/types';
+import type { DesktopRuntimeSnapshot } from '../shared/types';
+import { CORE_WIDGET_PRESETS } from '../shared/core-layout';
 import WidgetContainer from './components/WidgetContainer';
 import { closeAllContextMenus } from './components/ContextMenu';
 import ContextMenu from './components/ContextMenu';
 import PanelSettingsMenu from './components/PanelSettingsMenu';
 import { widgetRegistry, widgetTypes, registerPlugins } from './widgets';
 import { loadAllPlugins } from './plugin-runtime';
+import DesktopRuntimeCenter from './components/DesktopRuntimeCenter';
+import FirstRunWizard from './components/FirstRunWizard';
 
 
 
 // 浏览器开发时的默认布局
-const defaultWidgets: WidgetConfig[] = [
-  { id: 'clock-1', type: 'clock', title: '时钟', gridColumn: 0, gridRow: 0, colSpan: 4, rowSpan: 3, settings: {} },
-  { id: 'system-1', type: 'system', title: '系统监控', gridColumn: 5, gridRow: 0, colSpan: 8, rowSpan: 5, settings: {} },
-  { id: 'api-1', type: 'api', title: 'API 数据', gridColumn: 14, gridRow: 0, colSpan: 4, rowSpan: 3, settings: { url: '', interval: 30000, displayFields: [] } },
-];
+const defaultWidgets: WidgetConfig[] = CORE_WIDGET_PRESETS.map((preset) => ({
+  id: preset.id,
+  type: preset.type,
+  title: preset.title,
+  gridColumn: preset.x,
+  gridRow: preset.y,
+  colSpan: preset.w,
+  rowSpan: preset.h,
+  settings: structuredClone(preset.settings),
+}));
 
 // 从 WidgetConfig 生成 react-grid-layout 的 Layout
 function toLayout(widgets: WidgetConfig[]): LayoutItem[] {
@@ -52,6 +61,10 @@ function App() {
   const [panelSettings, setPanelSettings] = useState<PanelSettings>(defaultPanelSettings);
   const [panelMenuPos, setPanelMenuPos] = useState({ x: 0, y: 0 });
   const [panelMenuVisible, setPanelMenuVisible] = useState(false);
+  const [runtimeSnapshot, setRuntimeSnapshot] = useState<DesktopRuntimeSnapshot | null>(null);
+  const [runtimeCenterVisible, setRuntimeCenterVisible] = useState(false);
+  const [firstRunVisible, setFirstRunVisible] = useState(false);
+  const [recoveryNoticeVisible, setRecoveryNoticeVisible] = useState(true);
   const appRef = useRef<HTMLDivElement>(null);
   const saveTimerRef = useRef<NodeJS.Timeout | null>(null);
   const isDraggingRef = useRef(false);
@@ -112,6 +125,19 @@ function App() {
       } catch (e) {
         console.error('[App] failed to load panel settings:', e);
       }
+      if (cancelled) return;
+
+      try {
+        if (window.electronAPI?.getDesktopRuntimeSnapshot) {
+          const snapshot = await window.electronAPI.getDesktopRuntimeSnapshot();
+          if (!cancelled) {
+            setRuntimeSnapshot(snapshot);
+            setFirstRunVisible(snapshot.onboardingRequired);
+          }
+        }
+      } catch (e) {
+        console.error('[App] failed to load desktop runtime state:', e);
+      }
       if (!cancelled) setLoaded(true);
     };
     void loadData();
@@ -120,6 +146,39 @@ function App() {
 
   useEffect(() => () => {
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+  }, []);
+
+  useEffect(() => {
+    const unsubscribeRuntime = window.electronAPI?.onDesktopRuntimeSnapshot?.((snapshot) => {
+      setRuntimeSnapshot(snapshot);
+    });
+    const unsubscribeOpenCenter = window.electronAPI?.onOpenRuntimeCenter?.(() => {
+      setRuntimeCenterVisible(true);
+    });
+
+    const reportError = (event: ErrorEvent) => {
+      void window.electronAPI?.reportRendererError?.({
+        message: event.message || 'Renderer error',
+        stack: event.error instanceof Error ? event.error.stack : undefined,
+        source: event.filename,
+      }).catch(() => undefined);
+    };
+    const reportRejection = (event: PromiseRejectionEvent) => {
+      const reason = event.reason;
+      void window.electronAPI?.reportRendererError?.({
+        message: reason instanceof Error ? reason.message : String(reason || 'Unhandled renderer rejection'),
+        stack: reason instanceof Error ? reason.stack : undefined,
+        source: 'unhandledrejection',
+      }).catch(() => undefined);
+    };
+    window.addEventListener('error', reportError);
+    window.addEventListener('unhandledrejection', reportRejection);
+    return () => {
+      unsubscribeRuntime?.();
+      unsubscribeOpenCenter?.();
+      window.removeEventListener('error', reportError);
+      window.removeEventListener('unhandledrejection', reportRejection);
+    };
   }, []);
 
   // 防抖保存：布局变化后 1 秒自动保存
@@ -265,6 +324,60 @@ function App() {
     setShowMenu(false);
   };
 
+  const ensureCoreWidgets = useCallback((): number => {
+    const missing = CORE_WIDGET_PRESETS.filter((preset) => !widgets.some((widget) => widget.type === preset.type));
+    if (missing.length === 0) return 0;
+
+    const usedIds = new Set(widgets.map((widget) => widget.id));
+    const occupied = widgets.map((widget) => ({
+      x: widget.gridColumn,
+      y: widget.gridRow,
+      w: widget.colSpan,
+      h: widget.rowSpan,
+    }));
+    const overlaps = (
+      candidate: { x: number; y: number; w: number; h: number },
+      existing: { x: number; y: number; w: number; h: number },
+    ) => candidate.x < existing.x + existing.w
+      && candidate.x + candidate.w > existing.x
+      && candidate.y < existing.y + existing.h
+      && candidate.y + candidate.h > existing.y;
+    const findPosition = (width: number, height: number, preferredX: number) => {
+      const xCandidates = [preferredX, ...Array.from({ length: COLS - width + 1 }, (_, index) => index)]
+        .filter((value, index, values) => value >= 0 && value + width <= COLS && values.indexOf(value) === index);
+      for (let y = 0; y <= 200; y += 1) {
+        for (const x of xCandidates) {
+          const candidate = { x, y, w: width, h: height };
+          if (!occupied.some((item) => overlaps(candidate, item))) return candidate;
+        }
+      }
+      return { x: 0, y: Math.max(0, ...occupied.map((item) => item.y + item.h)), w: width, h: height };
+    };
+
+    const additions = missing.map((preset, index) => {
+      const position = findPosition(preset.w, preset.h, preset.x);
+      occupied.push(position);
+      let id = preset.id;
+      if (usedIds.has(id)) id = `${preset.type}-core-${Date.now()}-${index}`;
+      usedIds.add(id);
+      return {
+        id,
+        type: preset.type,
+        title: preset.title,
+        gridColumn: position.x,
+        gridRow: position.y,
+        colSpan: position.w,
+        rowSpan: position.h,
+        settings: structuredClone(preset.settings),
+      } satisfies WidgetConfig;
+    });
+    const updated = [...widgets, ...additions];
+    setWidgets(updated);
+    setLayouts(toLayout(updated));
+    saveToFile(updated);
+    return additions.length;
+  }, [saveToFile, widgets]);
+
   // 一个格子 = cellSize，没有任何间距或偏移
   const isImageMode = panelSettings.bgMode === 'image';
 
@@ -349,7 +462,7 @@ function App() {
   // 右键空白处打开全局设置菜单
   const handleAppContextMenu = useCallback((e: React.MouseEvent) => {
     const target = e.target as HTMLElement;
-    if (target.closest('.widget-container')) return;
+    if (target.closest('.widget-container') || target.closest('.app-dialog')) return;
     e.preventDefault();
     closeAllContextMenus();
     requestAnimationFrame(() => {
@@ -431,6 +544,16 @@ function App() {
       </ResponsiveGridLayout>
 
       {/* 添加磁贴按钮 */}
+      <div className="runtime-entry-area">
+        <button
+          type="button"
+          className="runtime-entry-btn"
+          aria-label="打开运行维护中心"
+          title="运行维护"
+          onClick={() => setRuntimeCenterVisible(true)}
+        >维护</button>
+      </div>
+
       <div className="add-widget-area">
         <button
           type="button"
@@ -460,6 +583,36 @@ function App() {
       >
         <PanelSettingsMenu settings={panelSettings} onChange={updatePanelSettings} />
       </ContextMenu>
+
+      {runtimeSnapshot?.session.previousExit === 'unclean' && recoveryNoticeVisible && (
+        <div className="runtime-recovery-banner" role="status">
+          <span><strong>上次未正常退出</strong> 已从本地数据恢复；如有异常可查看应用日志。</span>
+          <button type="button" onClick={() => void window.electronAPI?.revealDesktopRuntimePath('logs')}>查看日志</button>
+          <button type="button" aria-label="关闭恢复提示" onClick={() => setRecoveryNoticeVisible(false)}>×</button>
+        </div>
+      )}
+
+      {runtimeSnapshot && runtimeCenterVisible && (
+        <DesktopRuntimeCenter
+          snapshot={runtimeSnapshot}
+          presentCoreTypes={CORE_WIDGET_PRESETS.filter((preset) => widgets.some((widget) => widget.type === preset.type)).map((preset) => preset.type)}
+          recommendedCoreCount={CORE_WIDGET_PRESETS.length}
+          onSnapshot={setRuntimeSnapshot}
+          onEnsureCoreWidgets={ensureCoreWidgets}
+          onOpenOnboarding={() => { setRuntimeCenterVisible(false); setFirstRunVisible(true); }}
+          onClose={() => setRuntimeCenterVisible(false)}
+        />
+      )}
+
+      {runtimeSnapshot && firstRunVisible && (
+        <FirstRunWizard
+          snapshot={runtimeSnapshot}
+          presentCoreTypes={CORE_WIDGET_PRESETS.filter((preset) => widgets.some((widget) => widget.type === preset.type)).map((preset) => preset.type)}
+          onSnapshot={setRuntimeSnapshot}
+          onEnsureCoreWidgets={ensureCoreWidgets}
+          onComplete={() => setFirstRunVisible(false)}
+        />
+      )}
     </div>
   );
 }

@@ -24,6 +24,19 @@ import {
   runAggregationSimulation,
 } from './aggregation-simulator';
 import { fetchImageAsDataUrl } from './image-proxy';
+import { getAppLogPath, initializeAppLogger, logAppEvent } from './app-logger';
+import {
+  CURRENT_ONBOARDING_VERSION,
+  DEFAULT_DESKTOP_RUNTIME_SETTINGS,
+  beginDesktopRuntimeSession,
+  createDesktopBackup,
+  desktopBackupIsDue,
+  getDesktopBackupRoot,
+  getDesktopBackupSummary,
+  loadDesktopRuntimeSettings,
+  markDesktopRuntimeSessionClean,
+  saveDesktopRuntimeSettings,
+} from './desktop-runtime';
 import {
   isRecord,
   isSafeIdentifier,
@@ -47,6 +60,11 @@ import type {
   AggregationSnapshotOptions,
   ConfigurationSnapshot,
   ConfigurationSnapshotOptions,
+  DesktopBackupResult,
+  DesktopRuntimeSession,
+  DesktopRuntimeSettings,
+  DesktopRuntimeSnapshot,
+  DesktopRuntimeUpdateResult,
   PersonalConfigDraft,
   QQRuntimeStatus,
   QQRuntimeSwitchResult,
@@ -70,16 +88,19 @@ app.commandLine.appendSwitch('enable-gpu-rasterization');
 app.commandLine.appendSwitch('ignore-gpu-blocklist');
 app.enableSandbox();
 
-// 设置应用名称（用于系统通知标题）
+// 保留 V0.1 的应用名以继续使用既有 %APPDATA% 数据目录；安装包和可执行文件
+// 仍由 electron-builder 的 productName/executableName 显示为 DesktopConsole。
 app.setName('桌面小组件面板');
 if (process.platform === 'win32') {
-  app.setAppUserModelId('桌面小组件面板');
+  app.setAppUserModelId('io.desktopconsole.app');
 }
 
 // 每个显示器对应一个窗口
 const windows: Map<number, BrowserWindow> = new Map();
 const hasSingleInstanceLock = app.requestSingleInstanceLock();
-if (!hasSingleInstanceLock) app.quit();
+// app.quit() 在 ready 之前只是发起异步退出，第二实例仍可能短暂执行 whenReady
+// 并污染会话标记。无锁实例必须立即结束，不能初始化任何服务或持久化数据。
+if (!hasSingleInstanceLock) app.exit(0);
 let tray: Tray | null = null;
 let isOnTop = false;
 const recentNotifications: Map<string, number> = new Map();
@@ -92,15 +113,23 @@ let informationAggregationService: InformationAggregationService | null = null;
 let loadedPersonalConfig: LoadedPersonalConfig | null = null;
 let personalConfigRestartRequired = false;
 let qqBridgeRunning = false;
+let desktopRuntimeSettings: DesktopRuntimeSettings = { ...DEFAULT_DESKTOP_RUNTIME_SETTINGS };
+let desktopRuntimeSession: DesktopRuntimeSession | null = null;
+let desktopRuntimeWarnings: string[] = [];
+let previousRuntimeExit: DesktopRuntimeSnapshot['session']['previousExit'] = 'first-run';
+let isQuitting = false;
+let shouldStartHidden = false;
+let runtimeErrorHandlersRegistered = false;
+let automaticBackupTimer: NodeJS.Timeout | null = null;
+const AUTOMATIC_BACKUP_INITIAL_DELAY_MS = 5_000;
+const AUTOMATIC_BACKUP_CHECK_INTERVAL_MS = 60 * 60 * 1000;
+const closingDisplayIds = new Set<number>();
+const rendererRecoveryAttempts = new Map<number, number[]>();
 // 记录哪些显示器被选中（用 display.id）
 let activeDisplayIds: Set<number> = new Set();
 
 app.on('second-instance', () => {
-  const firstWindow = windows.values().next().value as BrowserWindow | undefined;
-  if (!firstWindow || firstWindow.isDestroyed()) return;
-  if (firstWindow.isMinimized()) firstWindow.restore();
-  firstWindow.show();
-  firstWindow.focus();
+  showPanels();
 });
 
 const { startSystemMonitor, stopSystemMonitor } = require('./system-monitor');
@@ -174,6 +203,221 @@ function broadcastAssistantBriefRelayStatus(status: AssistantBriefRelayStatus) {
   for (const win of BrowserWindow.getAllWindows()) {
     if (!win.isDestroyed()) win.webContents.send('assistant-brief-relay-status', status);
   }
+}
+
+function loginItemArguments(settings = desktopRuntimeSettings): string[] {
+  return settings.startHidden ? ['--hidden'] : [];
+}
+
+function getLaunchAtLoginState(): DesktopRuntimeSnapshot['launchAtLogin'] {
+  if (process.platform !== 'win32') {
+    return { supported: false, enabled: false, reason: '当前版本只在 Windows 提供开机自启' };
+  }
+  if (!app.isPackaged) {
+    return { supported: false, enabled: false, reason: '安装包版本中可启用；开发模式不会修改系统启动项' };
+  }
+  try {
+    const state = app.getLoginItemSettings({
+      path: process.execPath,
+      args: loginItemArguments(),
+    });
+    return { supported: true, enabled: state.openAtLogin };
+  } catch (error: any) {
+    return { supported: true, enabled: false, reason: error?.message || '无法读取系统启动项' };
+  }
+}
+
+function applyLaunchAtLoginSetting(): string | undefined {
+  if (process.platform !== 'win32' || !app.isPackaged) return undefined;
+  try {
+    app.setLoginItemSettings({
+      openAtLogin: desktopRuntimeSettings.launchAtLogin,
+      path: process.execPath,
+      args: loginItemArguments(),
+    });
+    return undefined;
+  } catch (error: any) {
+    const message = error?.message || '无法更新系统启动项';
+    logAppEvent('error', 'Failed to update login item', { message });
+    return message;
+  }
+}
+
+function buildDesktopRuntimeSnapshot(): DesktopRuntimeSnapshot {
+  let backup: DesktopRuntimeSnapshot['backup'] = { count: 0 };
+  const warnings = [...desktopRuntimeWarnings];
+  try {
+    backup = getDesktopBackupSummary(app.getPath('userData'));
+  } catch (error: any) {
+    warnings.push(`无法读取备份状态：${error?.message || '未知错误'}`);
+  }
+  const launchAtLogin = getLaunchAtLoginState();
+  if (launchAtLogin.reason && launchAtLogin.supported) warnings.push(launchAtLogin.reason);
+  if (launchAtLogin.supported && launchAtLogin.enabled !== desktopRuntimeSettings.launchAtLogin) {
+    warnings.push('开机自启设置与 Windows 启动项状态不一致，请重新保存该设置');
+  }
+  return {
+    appName: app.getName(),
+    appVersion: app.getVersion(),
+    packaged: app.isPackaged,
+    singleInstance: true,
+    settings: { ...desktopRuntimeSettings },
+    onboardingRequired: desktopRuntimeSettings.onboardingVersion < CURRENT_ONBOARDING_VERSION,
+    launchAtLogin,
+    session: {
+      previousExit: previousRuntimeExit,
+      startedAt: desktopRuntimeSession?.startedAt || new Date().toISOString(),
+    },
+    backup,
+    paths: {
+      dataDirectory: app.getPath('userData'),
+      backupDirectory: getDesktopBackupRoot(app.getPath('userData')),
+      logFile: getAppLogPath(app.getPath('userData')),
+    },
+    warnings: [...new Set(warnings)],
+  };
+}
+
+function broadcastDesktopRuntimeSnapshot(): DesktopRuntimeSnapshot {
+  const snapshot = buildDesktopRuntimeSnapshot();
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (!win.isDestroyed()) win.webContents.send('desktop-runtime-snapshot', snapshot);
+  }
+  return snapshot;
+}
+
+function applyWindowRuntimeSettings(): void {
+  isOnTop = desktopRuntimeSettings.alwaysOnTop;
+  for (const win of windows.values()) {
+    if (!win.isDestroyed()) win.setAlwaysOnTop(isOnTop, isOnTop ? 'floating' : undefined as any);
+  }
+}
+
+function updateDesktopRuntimeSettings(value: unknown): DesktopRuntimeUpdateResult {
+  try {
+    if (!isRecord(value) || !jsonByteLengthWithin(value, 64 * 1024)) {
+      throw new Error('运行设置补丁无效或超过 64 KB 限制');
+    }
+    if (value.launchAtLogin === true && !getLaunchAtLoginState().supported) {
+      throw new Error('开机自启只能在已安装的 Windows 版本中启用');
+    }
+    const next: Record<string, unknown> = { ...desktopRuntimeSettings };
+    const booleanKeys: Array<keyof DesktopRuntimeSettings> = [
+      'launchAtLogin',
+      'startHidden',
+      'closeToTray',
+      'alwaysOnTop',
+      'restoreOnCrash',
+      'automaticDailyBackup',
+    ];
+    for (const key of booleanKeys) {
+      if (!(key in value)) continue;
+      if (typeof value[key] !== 'boolean') throw new Error(`运行设置 ${key} 必须是布尔值`);
+      next[key] = value[key];
+    }
+    if ('onboardingVersion' in value) {
+      const version = Number(value.onboardingVersion);
+      if (!Number.isInteger(version) || version < 0 || version > CURRENT_ONBOARDING_VERSION) {
+        throw new Error('首次启动引导版本无效');
+      }
+      next.onboardingVersion = version;
+    }
+    desktopRuntimeSettings = saveDesktopRuntimeSettings(app.getPath('userData'), next);
+    const loginItemError = applyLaunchAtLoginSetting();
+    applyWindowRuntimeSettings();
+    scheduleAutomaticBackup();
+    buildTrayMenu();
+    const snapshot = broadcastDesktopRuntimeSnapshot();
+    logAppEvent('info', 'Desktop runtime settings updated', {
+      launchAtLogin: desktopRuntimeSettings.launchAtLogin,
+      startHidden: desktopRuntimeSettings.startHidden,
+      closeToTray: desktopRuntimeSettings.closeToTray,
+      alwaysOnTop: desktopRuntimeSettings.alwaysOnTop,
+      restoreOnCrash: desktopRuntimeSettings.restoreOnCrash,
+      automaticDailyBackup: desktopRuntimeSettings.automaticDailyBackup,
+      onboardingVersion: desktopRuntimeSettings.onboardingVersion,
+    });
+    return loginItemError
+      ? { success: false, error: loginItemError, snapshot }
+      : { success: true, snapshot };
+  } catch (error: any) {
+    return {
+      success: false,
+      error: error?.message || '更新运行设置失败',
+      snapshot: buildDesktopRuntimeSnapshot(),
+    };
+  }
+}
+
+function createLocalDesktopBackup(): DesktopBackupResult {
+  const result = createDesktopBackup(app.getPath('userData'), app.getVersion());
+  if (result.success) {
+    logAppEvent('info', 'Local backup created', {
+      backupPath: result.backupPath,
+      fileCount: result.fileCount,
+      totalBytes: result.totalBytes,
+      warningCount: result.warnings?.length || 0,
+    });
+  } else {
+    logAppEvent('error', 'Local backup failed', { error: result.error });
+  }
+  broadcastDesktopRuntimeSnapshot();
+  return result;
+}
+
+function scheduleAutomaticBackup(delayMs = AUTOMATIC_BACKUP_INITIAL_DELAY_MS): void {
+  if (automaticBackupTimer) clearTimeout(automaticBackupTimer);
+  automaticBackupTimer = null;
+  if (!desktopRuntimeSettings.automaticDailyBackup) return;
+  automaticBackupTimer = setTimeout(() => {
+    automaticBackupTimer = null;
+    try {
+      if (desktopBackupIsDue(app.getPath('userData'))) createLocalDesktopBackup();
+    } catch (error: any) {
+      logAppEvent('error', 'Automatic backup check failed', { message: error?.message || 'unknown error' });
+    } finally {
+      if (!isQuitting && desktopRuntimeSettings.automaticDailyBackup) {
+        scheduleAutomaticBackup(AUTOMATIC_BACKUP_CHECK_INTERVAL_MS);
+      }
+    }
+  }, delayMs);
+}
+
+function openRuntimeCenter(): void {
+  showPanels();
+  const target = [...windows.values()].find((win) => !win.isDestroyed() && win.isVisible());
+  if (target) target.webContents.send('desktop-runtime-open-center');
+}
+
+function restartDesktopApp(): void {
+  logAppEvent('info', 'Application restart requested');
+  isQuitting = true;
+  try {
+    markDesktopRuntimeSessionClean(app.getPath('userData'), desktopRuntimeSession);
+  } catch (error) {
+    logAppEvent('error', 'Failed to mark restart as clean', error);
+  }
+  app.relaunch();
+  app.exit(0);
+}
+
+function registerRuntimeErrorHandlers(): void {
+  if (runtimeErrorHandlersRegistered) return;
+  runtimeErrorHandlersRegistered = true;
+  let handlingFatalError = false;
+  process.on('uncaughtException', (error) => {
+    logAppEvent('fatal', 'Uncaught main-process exception', error);
+    if (handlingFatalError) return;
+    handlingFatalError = true;
+    try {
+      if (app.isReady()) dialog.showErrorBox('DesktopConsole 遇到严重错误', '错误已记录。下次启动时会提示恢复状态。');
+    } finally {
+      app.exit(1);
+    }
+  });
+  process.on('unhandledRejection', (reason) => {
+    logAppEvent('error', 'Unhandled main-process rejection', reason);
+  });
 }
 
 async function getConfigurationDiagnostics(
@@ -269,21 +513,47 @@ async function switchManagedQQRuntime(target: 'personal' | 'bot', force = false)
   return result;
 }
 
-function togglePanel() {
-  if (windows.size === 0) return;
-  isOnTop = !isOnTop;
+function showPanels(): void {
+  const displays = screen.getAllDisplays();
+  if (activeDisplayIds.size === 0) activeDisplayIds.add(screen.getPrimaryDisplay().id);
+  for (const display of displays) {
+    if (activeDisplayIds.has(display.id) && !windows.has(display.id)) createWindowForDisplay(display, true);
+  }
+  let focused = false;
   for (const win of windows.values()) {
-    if (isOnTop) {
-      win.setAlwaysOnTop(true, 'floating');
+    if (win.isDestroyed()) continue;
+    if (win.isMinimized()) win.restore();
+    win.show();
+    if (!focused) {
       win.focus();
-    } else {
-      win.setAlwaysOnTop(false);
-      win.blur();
+      focused = true;
     }
   }
+  buildTrayMenu();
 }
 
-function createWindowForDisplay(display: Electron.Display) {
+function hidePanels(): void {
+  for (const win of windows.values()) {
+    if (!win.isDestroyed()) win.hide();
+  }
+  buildTrayMenu();
+}
+
+function togglePanel(): void {
+  const hasVisibleWindow = [...windows.values()].some((win) => !win.isDestroyed() && win.isVisible());
+  if (hasVisibleWindow) hidePanels();
+  else showPanels();
+}
+
+function recordRendererFailure(displayId: number): boolean {
+  const now = Date.now();
+  const attempts = (rendererRecoveryAttempts.get(displayId) || []).filter((timestamp) => now - timestamp < 60_000);
+  attempts.push(now);
+  rendererRecoveryAttempts.set(displayId, attempts);
+  return attempts.length <= 2;
+}
+
+function createWindowForDisplay(display: Electron.Display, show = !shouldStartHidden) {
   // 如果该显示器已有窗口，跳过
   if (windows.has(display.id)) return;
 
@@ -296,6 +566,7 @@ function createWindowForDisplay(display: Electron.Display) {
     height,
     transparent: true,
     frame: false,
+    show,
     skipTaskbar: true,
     backgroundColor: '#00000000',
     webPreferences: {
@@ -317,7 +588,24 @@ function createWindowForDisplay(display: Electron.Display) {
   win.webContents.on('will-attach-webview', (event) => event.preventDefault());
   win.webContents.session.setPermissionCheckHandler(() => false);
   win.webContents.session.setPermissionRequestHandler((_webContents, _permission, callback) => callback(false));
-
+  win.webContents.on('render-process-gone', (_event, details) => {
+    logAppEvent('error', 'Renderer process exited', {
+      displayId: display.id,
+      reason: details.reason,
+      exitCode: details.exitCode,
+    });
+    if (isQuitting || ['clean-exit', 'killed'].includes(details.reason)) return;
+    if (!desktopRuntimeSettings.restoreOnCrash || !recordRendererFailure(display.id)) {
+      if (Notification.isSupported()) {
+        new Notification({ title: 'DesktopConsole', body: '面板连续异常退出，请打开运行维护中心查看日志。' }).show();
+      }
+      return;
+    }
+    setTimeout(() => {
+      if (!win.isDestroyed()) win.webContents.reload();
+    }, 750);
+  });
+  win.on('unresponsive', () => logAppEvent('warning', 'Panel window became unresponsive', { displayId: display.id }));
   const requestedDevServerUrl = process.env.VITE_DEV_SERVER_URL;
   const devServerUrl = normalizeRendererDevServerUrl(requestedDevServerUrl, app.isPackaged);
   if (requestedDevServerUrl && !devServerUrl) {
@@ -336,7 +624,23 @@ function createWindowForDisplay(display: Electron.Display) {
 
   win.setAlwaysOnTop(isOnTop, isOnTop ? 'floating' : undefined as any);
 
+  win.on('close', (event) => {
+    if (!isQuitting && !closingDisplayIds.has(display.id) && desktopRuntimeSettings.closeToTray) {
+      event.preventDefault();
+      win.hide();
+      buildTrayMenu();
+      return;
+    }
+    if (!isQuitting && !closingDisplayIds.has(display.id) && windows.size === 1) {
+      // 用户明确关闭了最后一个面板且关闭到托盘已禁用，此时应真正退出。
+      isQuitting = true;
+      app.quit();
+    }
+  });
+
   win.on('closed', () => {
+    closingDisplayIds.delete(display.id);
+    rendererRecoveryAttempts.delete(display.id);
     windows.delete(display.id);
     if (windows.size === 0) {
       stopSystemMonitor(true);
@@ -349,6 +653,7 @@ function createWindowForDisplay(display: Electron.Display) {
 function removeWindowForDisplay(displayId: number) {
   const win = windows.get(displayId);
   if (win) {
+    closingDisplayIds.add(displayId);
     win.close();
     // closed 事件会处理 map 清理
   }
@@ -365,6 +670,7 @@ function buildTrayMenu() {
   const displays = screen.getAllDisplays();
   const runtimeStatus = qqRuntimeManager?.getCachedStatus();
   const aggregationSnapshot = informationAggregationService?.getSnapshot({ limit: 30 });
+  const panelsVisible = [...windows.values()].some((win) => !win.isDestroyed() && win.isVisible());
 
   const displayMenuItems: Electron.MenuItemConstructorOptions[] = displays.map((display, index) => ({
     label: getDisplayLabel(display, index),
@@ -385,8 +691,18 @@ function buildTrayMenu() {
 
   const contextMenu = Menu.buildFromTemplate([
     {
-      label: '切换面板 (Ctrl+Shift+D)',
+      label: `${panelsVisible ? '隐藏' : '显示'}面板 (Ctrl+Shift+D)`,
       click: togglePanel,
+    },
+    {
+      label: '始终置顶',
+      type: 'checkbox',
+      checked: desktopRuntimeSettings.alwaysOnTop,
+      click: () => { updateDesktopRuntimeSettings({ alwaysOnTop: !desktopRuntimeSettings.alwaysOnTop }); },
+    },
+    {
+      label: '运行维护…',
+      click: openRuntimeCenter,
     },
     { type: 'separator' },
     { label: `QQ 模式：${qqModeLabel(runtimeStatus)}`, enabled: false },
@@ -436,6 +752,10 @@ function buildTrayMenu() {
     ...displayMenuItems,
     { type: 'separator' },
     {
+      label: '重启',
+      click: restartDesktopApp,
+    },
+    {
       label: '退出',
       click: () => app.quit(),
     },
@@ -448,12 +768,44 @@ function createTray() {
   const iconPath = path.join(__dirname, '../../assets/icon.png');
   const icon = nativeImage.createFromPath(iconPath).resize({ width: 16, height: 16 });
   tray = new Tray(icon);
-  tray.setToolTip('Desktop Widget Panel');
+  tray.setToolTip(`DesktopConsole ${app.getVersion()}`);
   tray.on('click', togglePanel);
   buildTrayMenu();
 }
 
 app.whenReady().then(async () => {
+  const userDataPath = app.getPath('userData');
+  try {
+    initializeAppLogger(userDataPath);
+  } catch (error) {
+    console.error('[Runtime] failed to initialize app logger:', error);
+  }
+  const loadedRuntime = loadDesktopRuntimeSettings(userDataPath);
+  desktopRuntimeSettings = loadedRuntime.settings;
+  desktopRuntimeWarnings = [...loadedRuntime.warnings];
+  try {
+    const session = beginDesktopRuntimeSession(userDataPath, app.getVersion());
+    desktopRuntimeSession = session.current;
+    previousRuntimeExit = session.previousExit;
+    if (session.warning) desktopRuntimeWarnings.push(session.warning);
+  } catch (error: any) {
+    previousRuntimeExit = 'unknown';
+    desktopRuntimeWarnings.push(`无法写入会话恢复标记：${error?.message || '未知错误'}`);
+  }
+  isOnTop = desktopRuntimeSettings.alwaysOnTop;
+  shouldStartHidden = process.argv.includes('--hidden')
+    && desktopRuntimeSettings.startHidden
+    && desktopRuntimeSettings.onboardingVersion >= CURRENT_ONBOARDING_VERSION;
+  const loginItemError = applyLaunchAtLoginSetting();
+  if (loginItemError) desktopRuntimeWarnings.push(loginItemError);
+  registerRuntimeErrorHandlers();
+  logAppEvent('info', 'Application session started', {
+    appVersion: app.getVersion(),
+    packaged: app.isPackaged,
+    previousExit: previousRuntimeExit,
+    hidden: shouldStartHidden,
+  });
+
   loadedPersonalConfig = loadPersonalConfig(app.getPath('userData'));
   agendaService = new AgendaService(
     loadedPersonalConfig.config.agenda,
@@ -501,6 +853,56 @@ app.whenReady().then(async () => {
 
   registerStorageHandlers();
   registerPluginHandlers();
+
+  ipcMain.handle('desktopRuntime:getSnapshot', () => buildDesktopRuntimeSnapshot());
+
+  ipcMain.handle('desktopRuntime:updateSettings', (_event, patch: unknown) => {
+    return updateDesktopRuntimeSettings(patch);
+  });
+
+  ipcMain.handle('desktopRuntime:createBackup', (): DesktopBackupResult => {
+    return createLocalDesktopBackup();
+  });
+
+  ipcMain.handle('desktopRuntime:revealPath', async (_event, target: unknown) => {
+    try {
+      if (!['data', 'backups', 'logs'].includes(String(target))) {
+        return { success: false, error: '无效的运行目录目标' };
+      }
+      if (target === 'logs') {
+        const logPath = getAppLogPath(userDataPath);
+        if (fs.existsSync(logPath)) {
+          shell.showItemInFolder(logPath);
+          return { success: true };
+        }
+        const logDirectory = path.dirname(logPath);
+        fs.mkdirSync(logDirectory, { recursive: true });
+        const error = await shell.openPath(logDirectory);
+        return error ? { success: false, error } : { success: true };
+      }
+      const targetPath = target === 'backups' ? getDesktopBackupRoot(userDataPath) : userDataPath;
+      fs.mkdirSync(targetPath, { recursive: true });
+      const error = await shell.openPath(targetPath);
+      return error ? { success: false, error } : { success: true };
+    } catch (error: any) {
+      return { success: false, error: error?.message || '无法打开运行目录' };
+    }
+  });
+
+  ipcMain.handle('desktopRuntime:restart', () => {
+    setTimeout(restartDesktopApp, 100);
+    return { success: true };
+  });
+
+  ipcMain.handle('desktopRuntime:reportRendererError', (_event, data: unknown) => {
+    if (!isRecord(data) || typeof data.message !== 'string' || !data.message.trim()) return { success: false };
+    logAppEvent('error', 'Renderer reported an error', {
+      message: truncateText(data.message, 2_000),
+      stack: typeof data.stack === 'string' ? truncateText(data.stack, 8_000) : undefined,
+      source: typeof data.source === 'string' ? truncateText(data.source, 256) : undefined,
+    });
+    return { success: true };
+  });
 
   ipcMain.handle('agenda:getSnapshot', async (_event, options?: { upcomingCount?: number }) => {
     if (!agendaService) {
@@ -1131,8 +1533,14 @@ app.whenReady().then(async () => {
 
   createTray();
 
-  // 注册全局快捷键 Ctrl+Shift+D 切换面板
-  globalShortcut.register('Ctrl+Shift+D', togglePanel);
+  scheduleAutomaticBackup();
+
+  // 注册全局快捷键 Ctrl+Shift+D 显示或隐藏面板
+  if (!globalShortcut.register('Ctrl+Shift+D', togglePanel)) {
+    desktopRuntimeWarnings.push('全局快捷键 Ctrl+Shift+D 注册失败，可能已被其他程序占用');
+    logAppEvent('warning', 'Global shortcut registration failed', { accelerator: 'Ctrl+Shift+D' });
+    broadcastDesktopRuntimeSnapshot();
+  }
 
   // 监听显示器变化（插拔显示器）
   screen.on('display-added', () => buildTrayMenu());
@@ -1143,7 +1551,19 @@ app.whenReady().then(async () => {
   });
 });
 
+app.on('before-quit', () => {
+  isQuitting = true;
+});
+
 app.on('will-quit', () => {
+  if (automaticBackupTimer) clearTimeout(automaticBackupTimer);
+  automaticBackupTimer = null;
+  try {
+    markDesktopRuntimeSessionClean(app.getPath('userData'), desktopRuntimeSession);
+    logAppEvent('info', 'Application session ended cleanly');
+  } catch (error) {
+    logAppEvent('error', 'Failed to mark application session as clean', error);
+  }
   globalShortcut.unregisterAll();
   informationAggregationService?.stop();
   qqRuntimeManager?.stopMonitoring();
@@ -1161,6 +1581,8 @@ app.on('activate', () => {
   if (BrowserWindow.getAllWindows().length === 0) {
     const primaryDisplay = screen.getPrimaryDisplay();
     activeDisplayIds.add(primaryDisplay.id);
-    createWindowForDisplay(primaryDisplay);
+    createWindowForDisplay(primaryDisplay, true);
+  } else {
+    showPanels();
   }
 });

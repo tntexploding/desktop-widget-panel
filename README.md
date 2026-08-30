@@ -5,7 +5,7 @@
 # Desktop Widget Panel / 桌面小组件面板
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Electron](https://img.shields.io/badge/Electron-28-47848F.svg)](https://www.electronjs.org/)
+[![Electron](https://img.shields.io/badge/Electron-44-47848F.svg)](https://www.electronjs.org/)
 [![React](https://img.shields.io/badge/React-18-61DAFB.svg)](https://reactjs.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6.svg)](https://www.typescriptlang.org/)
 
@@ -15,8 +15,12 @@ Windows 桌面磁贴控制台，基于 Electron + React + TypeScript 构建。�
 
 - 24 列正方形网格布局，磁贴可自由拖拽并通过右下角调整大小
 - 多显示器支持：每个启用的显示器对应一个独立面板窗口
-- 系统托盘管理：选择显示器、切换置顶状态、退出应用
-- 全局快捷键 `Ctrl+Shift+D` 切换所有面板的置顶状态
+- 单实例常驻：第二次启动只唤回现有面板，不重复初始化服务
+- 系统托盘管理：显示/隐藏面板、选择显示器、切换置顶、QQ 模式、重启与退出
+- 全局快捷键 `Ctrl+Shift+D` 显示或隐藏所有面板
+- 安装版可选择随 Windows 启动及自启时静默驻留；`Alt+F4` 默认隐藏到托盘
+- 异常会话识别、渲染进程限次恢复、凭据脱敏轮转日志和最近 7 份本地快照
+- 首次启动引导与运行维护中心，集中管理常驻行为、备份、核心布局和只读诊断
 - 13 种内置磁贴和本地插件扩展系统
 - 磁贴右键设置：标题、类型专属配置、背景、边框、透明度和发光效果
 - 面板空白处右键设置：网格背景、图片背景和图片模式下的默认磁贴透明度
@@ -54,6 +58,12 @@ npm run dev
 # 构建 Electron 主进程、preload 和 React 渲染进程
 npm run build
 
+# 生成 Windows 免安装目录 release/win-unpacked
+npm run pack:win
+
+# 生成 Windows x64 NSIS 安装程序
+npm run dist:win
+
 # 检查 React 渲染进程类型
 npx tsc -p tsconfig.json --noEmit
 
@@ -61,17 +71,18 @@ npx tsc -p tsconfig.json --noEmit
 npm start
 ```
 
-`scripts/dev-electron.js` 会先编译主进程，再启动 Electron，并通过环境变量让窗口加载 `http://localhost:5173`。执行 `npm run build` 后，`npm start` 会直接加载 `dist/renderer` 中的生产构建。当前仓库尚未提供安装包生成脚本。
+`scripts/dev-electron.js` 会先编译主进程，再启动 Electron，并通过环境变量让窗口加载 `http://localhost:5173`。执行 `npm run build` 后，`npm start` 会直接加载 `dist/renderer` 中的生产构建。`npm run dist:win` 输出 `release/DesktopConsole-Setup-0.2.0-x64.exe`；当前未配置发布者代码签名证书，Windows 可能显示“未知发布者”。
 
 在 Windows PowerShell 执行策略阻止 `npm.ps1` 时，可将命令写为 `npm.cmd` 和 `npx.cmd`。
 
 ## 使用方式
 
-1. 启动应用后，主显示器默认创建一个面板窗口。
-2. 点击右下角 `+` 添加磁贴。
+1. 首次启动按三步引导确认定位、常驻方式和推荐工作台；开机自启默认关闭。
+2. 全新数据目录默认创建“下一项、今日简报、行动收件箱、群聊聚合、配置诊断”；已有布局不会被覆盖。
 3. 拖动磁贴标题栏移动位置，拖动右下角调整大小。
 4. 右键磁贴配置内容和样式；右键面板空白处配置全局背景。
-5. 通过系统托盘选择其他显示器，或使用 `Ctrl+Shift+D` 切换置顶状态。
+5. 点击右下角 `+` 添加其他磁贴，点击“维护”管理常驻、备份、日志和诊断。
+6. 通过系统托盘选择其他显示器，或使用 `Ctrl+Shift+D` 显示/隐藏面板；默认只有托盘“退出”会结束常驻服务。关闭“关闭时驻留托盘”后，关闭最后一个面板也会退出。
 
 个人课表路径、节次、QQ/AstrBot/NapCat 安装路径和可选设备中继通过本地配置提供。可以复制 `config/personal.example.json` 为 `config/personal.local.json` 后填写，也可以在“配置诊断”磁贴中结构化编辑；本地文件已被 Git 忽略。QQ 磁贴中的 NapCat 地址留空时，会自动读取当前快速登录账号对应的 OneBot HTTP 配置和令牌。
 
@@ -170,33 +181,29 @@ desktop-widget-panel/
 
 ## 运行时数据
 
-应用数据存储在 `%APPDATA%/desktop-widget-panel/panel-data/`：
+实际数据位置可在“运行维护中心 → 打开数据目录”查看。默认位于 `%APPDATA%/桌面小组件面板/`，使用 `--user-data-dir` 启动时以指定目录为准：
 
 ```text
-panel-data/
-├── layout.json              # 磁贴引用、位置和大小
-├── panel-settings.json      # 全局面板背景设置
-├── qq-checkpoints.json      # QQ 消息增量读取位置
-├── information-aggregation/ # 群消息、游标与本地兴趣反馈
-│   └── state.json
-├── assistant-actions/       # 手动事项与聚合主题生成的本地行动
-│   └── state.json
-├── assistant-brief-relay-state.json # 待重试的显示安全快照与发布回执，不含令牌
-├── widgets/                 # 每个磁贴独立保存的配置
-│   ├── clock-1.json
-│   ├── system-1.json
-│   └── ...
-├── tasks/
-│   └── task-log.jsonl       # 任务执行日志，定期截断至最近 500 条
-└── plugins/                 # 用户安装的本地插件
-    └── my-plugin/
-        ├── manifest.json
-        ├── widget.js
-        ├── settings.js
-        └── widget.css
+桌面小组件面板/
+├── runtime-settings.json    # 常驻、自启、恢复、快照和首次引导设置
+├── runtime-session.json     # 上次会话是否正常退出
+├── personal-config.json     # 仅当从应用内首次保存个人配置时创建
+├── logs/
+│   └── desktop-console.log  # 1 MiB 轮转日志，最多保留 3 份
+├── backups/                 # 每日/手动本地快照，最多保留 7 份
+└── panel-data/
+    ├── layout.json              # 磁贴引用、位置和大小
+    ├── panel-settings.json      # 全局面板背景设置
+    ├── qq-checkpoints.json      # QQ 消息增量读取位置
+    ├── information-aggregation/ # 群消息、游标与本地兴趣反馈
+    ├── assistant-actions/       # 手动事项与聚合主题生成的本地行动
+    ├── assistant-brief-relay-state.json
+    ├── widgets/                 # 每个磁贴独立保存的配置
+    ├── tasks/task-log.jsonl     # 任务执行日志，最近 500 条
+    └── plugins/                 # 受信任的本地插件
 ```
 
-首次运行时会创建时钟、系统监控和 API 数据三个默认磁贴。布局变化和磁贴配置变化经过约 1 秒防抖后写入 JSON；面板背景设置立即写入文件。
+布局变化和磁贴配置变化经过约 1 秒防抖后写入 JSON；面板背景设置立即写入文件。本地快照可能包含私人日程、群号和磁贴中保存的请求凭据，仅应存放在受信任设备。项目目录中的 `config/personal.local.json` 不会被自动复制进快照。
 
 ## 架构概览
 
@@ -268,11 +275,14 @@ panel-data/
 - [行动收件箱 V1](docs/行动收件箱V1.md)
 - [今日简报与设备投影 V1](docs/今日简报与设备投影V1.md)
 - [云端简报中继 V1](docs/云端简报中继V1.md)
+- [V0.2 常驻运行与维护](docs/V0.2常驻运行与维护.md)
 
 ## 当前边界
 
 - 项目面向 Windows 桌面环境，其他系统未做完整适配验证。
-- 当前没有 Electron 安装包生成配置。
+- Windows x64 NSIS 安装包与免安装目录已经可生成，但尚未配置可信发布者代码签名和自动更新。
+- 安装构建已收紧 Electron Fuses 并强制校验/加载 `app.asar`；渲染器仍使用 `file://`，迁移到受控自定义协议后才能关闭该协议的额外权限。
+- 本地快照当前提供创建、保留和打开目录；应用内校验恢复流程尚未实现，恢复需在应用退出后手动操作。
 - QQ 能力依赖本机 NapCat/AstrBot，当前切换管理器只支持 Windows。
 - 旧版 `.xls` 课表读取依赖 Windows ACE OLEDB 16；格式无法定位的“其它课程”需手动补入日程。
 - 今日简报的只读协议、认证中继、Windows 手动发布和 320×240 参考客户端已经完成；后台自动同步、设备注册/吊销和模型生成式摘要仍属于下一阶段。
@@ -281,9 +291,9 @@ panel-data/
 
 ## 技术栈
 
-- Electron 28
+- Electron 44
 - React 18 + TypeScript 5
-- Vite 5
+- Vite 8
 - react-grid-layout
 - systeminformation
 - Node 24 内置 HTTP 与 SQLite（可选云端中继）

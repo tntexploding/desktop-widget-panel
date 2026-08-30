@@ -2,6 +2,7 @@ import { app, ipcMain } from 'electron';
 import * as fs from 'fs';
 import * as path from 'path';
 import { isRecord, isSafeIdentifier, jsonByteLengthWithin } from './security-policy';
+import { CORE_WIDGET_PRESETS } from '../shared/core-layout';
 
 const MAX_WIDGETS = 256;
 const MAX_WIDGET_BYTES = 2 * 1024 * 1024;
@@ -34,31 +35,23 @@ export interface LayoutItem {
   h: number;
 }
 
-const defaultWidgets: WidgetFile[] = [
-  {
-    id: 'clock-1', type: 'clock', version: 1, title: '时钟',
-    settings: {
-      hour12: false, showDate: true, showSeconds: true,
-      style: { fontSize: 34, accentColor: '#00d4ff', fontColor: '#4a9ece' },
-    },
-  },
-  {
-    id: 'system-1', type: 'system', version: 1, title: '系统监控',
-    settings: { ringSize: 100, showNetwork: true, showLegend: true, style: { accentColor: '#00d4ff' } },
-  },
-  {
-    id: 'api-1', type: 'api', version: 1, title: 'API 数据',
-    settings: { url: '', interval: 30000, displayFields: [], style: { accentColor: '#00d4ff' } },
-  },
-];
+const defaultWidgets: WidgetFile[] = CORE_WIDGET_PRESETS.map((preset) => ({
+  id: preset.id,
+  type: preset.type,
+  version: 1,
+  title: preset.title,
+  settings: { ...preset.settings },
+}));
 
 const defaultLayout: LayoutFile = {
   version: 1,
-  items: [
-    { widgetId: 'clock-1', x: 0, y: 0, w: 4, h: 3 },
-    { widgetId: 'system-1', x: 5, y: 0, w: 8, h: 5 },
-    { widgetId: 'api-1', x: 14, y: 0, w: 4, h: 3 },
-  ],
+  items: CORE_WIDGET_PRESETS.map((preset) => ({
+    widgetId: preset.id,
+    x: preset.x,
+    y: preset.y,
+    w: preset.w,
+    h: preset.h,
+  })),
 };
 
 function ensureDirs(): void {

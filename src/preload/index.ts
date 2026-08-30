@@ -16,6 +16,15 @@ function subscribe(channel: string, callback: (data: any) => void) {
 
 contextBridge.exposeInMainWorld('electronAPI', {
   platform: process.platform,
+  // 桌面常驻运行与运维
+  getDesktopRuntimeSnapshot: () => ipcRenderer.invoke('desktopRuntime:getSnapshot'),
+  updateDesktopRuntimeSettings: (patch: any) => ipcRenderer.invoke('desktopRuntime:updateSettings', patch),
+  createDesktopBackup: () => ipcRenderer.invoke('desktopRuntime:createBackup'),
+  revealDesktopRuntimePath: (target: 'data' | 'backups' | 'logs') => ipcRenderer.invoke('desktopRuntime:revealPath', target),
+  restartDesktopApp: () => ipcRenderer.invoke('desktopRuntime:restart'),
+  reportRendererError: (data: any) => ipcRenderer.invoke('desktopRuntime:reportRendererError', data),
+  onDesktopRuntimeSnapshot: (callback: (data: any) => void) => subscribe('desktop-runtime-snapshot', callback),
+  onOpenRuntimeCenter: (callback: () => void) => subscribe('desktop-runtime-open-center', callback),
   // 系统监控
   startMonitor: () => ipcRenderer.invoke('monitor:start'),
   stopMonitor: () => ipcRenderer.invoke('monitor:stop'),
