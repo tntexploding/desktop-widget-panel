@@ -4,6 +4,7 @@ interface AppDialogProps {
   labelledBy: string;
   describedBy?: string;
   className?: string;
+  initialFocusSelector?: string;
   onClose?: () => void;
   children: React.ReactNode;
 }
@@ -14,10 +15,11 @@ const FOCUSABLE_SELECTOR = [
   'select:not([disabled])',
   'textarea:not([disabled])',
   'a[href]',
+  'summary',
   '[tabindex]:not([tabindex="-1"])',
 ].join(',');
 
-function AppDialog({ labelledBy, describedBy, className = '', onClose, children }: AppDialogProps) {
+function AppDialog({ labelledBy, describedBy, className = '', initialFocusSelector, onClose, children }: AppDialogProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
 
@@ -30,7 +32,8 @@ function AppDialog({ labelledBy, describedBy, className = '', onClose, children 
     const dialog = dialogRef.current;
     if (!dialog) return undefined;
     const focusFrame = window.requestAnimationFrame(() => {
-      const firstFocusable = dialog.querySelector<HTMLElement>(FOCUSABLE_SELECTOR);
+      const preferredFocus = initialFocusSelector ? dialog.querySelector<HTMLElement>(initialFocusSelector) : null;
+      const firstFocusable = preferredFocus || dialog.querySelector<HTMLElement>(FOCUSABLE_SELECTOR);
       (firstFocusable || dialog).focus();
     });
 
@@ -65,7 +68,7 @@ function AppDialog({ labelledBy, describedBy, className = '', onClose, children 
       document.removeEventListener('keydown', handleKeyDown);
       previousFocus?.focus();
     };
-  }, []);
+  }, [initialFocusSelector]);
 
   return (
     <div

@@ -6,9 +6,12 @@ const path = require('node:path');
 const {
   isSafeIdentifier,
   isSafeJsonValue,
+  isTrustedRendererUrl,
   normalizeHttpUrl,
   normalizeRendererDevServerUrl,
   parseImageDataUrl,
+  resolveContainedPath,
+  resolveSafeLocalFilePath,
 } = require('../dist/main/security-policy');
 const {
   isPublicNetworkAddress,
@@ -42,6 +45,42 @@ test('renderer and external URL policies reject remote development origins and c
   assert.equal(normalizeHttpUrl('http://example.com', { httpsOnlyForRemote: true }), null);
   assert.equal(normalizeHttpUrl('http://127.0.0.1:8787', { httpsOnlyForRemote: true }), 'http://127.0.0.1:8787/');
   assert.equal(normalizeHttpUrl('https://user:pass@example.com'), null);
+});
+
+test('custom renderer origin, contained assets and IPC registration preserve the trusted boundary', () => {
+  assert.equal(isTrustedRendererUrl('desktop-console://app/', { isPackaged: true }), true);
+  assert.equal(isTrustedRendererUrl('desktop-console://app/assets/index.js', { isPackaged: true }), true);
+  assert.equal(isTrustedRendererUrl('desktop-console://evil/', { isPackaged: true }), false);
+  assert.equal(isTrustedRendererUrl('file:///C:/app/index.html', { isPackaged: true }), false);
+  assert.equal(isTrustedRendererUrl('http://localhost:5173/src/renderer/main.tsx', {
+    isPackaged: false,
+    devServerUrl: 'http://localhost:5173/',
+  }), true);
+  assert.equal(isTrustedRendererUrl('http://127.0.0.1:5173/', {
+    isPackaged: false,
+    devServerUrl: 'http://localhost:5173/',
+  }), false);
+
+  const root = path.join('C:\\', 'safe', 'renderer');
+  assert.equal(resolveContainedPath(root, '/assets/app.js'), path.join(root, 'assets', 'app.js'));
+  assert.equal(resolveContainedPath(root, '/../secret.txt'), null);
+  assert.equal(resolveContainedPath(root, '/%5c..%5csecret.txt'), null);
+  assert.equal(resolveSafeLocalFilePath('C:\\Users\\owner\\Pictures\\panel.png', 'win32'), 'C:\\Users\\owner\\Pictures\\panel.png');
+  assert.equal(resolveSafeLocalFilePath('\\\\attacker.example\\share\\panel.png', 'win32'), null);
+  assert.equal(resolveSafeLocalFilePath('\\rooted\\panel.png', 'win32'), null);
+  assert.equal(resolveSafeLocalFilePath('/home/owner/panel.png', 'linux'), '/home/owner/panel.png');
+  assert.equal(resolveSafeLocalFilePath('//server/share/panel.png', 'linux'), null);
+
+  const mainSources = fs.readdirSync(path.join(__dirname, '..', 'src', 'main'))
+    .filter((name) => name.endsWith('.ts') && name !== 'ipc-security.ts')
+    .map((name) => fs.readFileSync(path.join(__dirname, '..', 'src', 'main', name), 'utf8'));
+  assert.equal(mainSources.some((source) => /import\s*\{[^}]*\bipcMain\b[^}]*\}\s*from\s*['"]electron['"]/.test(source)), false);
+
+  const packageJson = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
+  assert.equal(packageJson.build.electronFuses.grantFileProtocolExtraPrivileges, false);
+  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  assert.equal(/img-src[^;]*\bfile:/.test(html), false);
+  assert.match(html, /desktop-console-image:/);
 });
 
 test('image data requires a supported MIME type, bounded base64 and matching signature', () => {

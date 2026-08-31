@@ -1,9 +1,15 @@
 import { Buffer } from 'buffer';
+import * as path from 'path';
 import { normalizeLoopbackHost } from './local-endpoint';
 
 const SAFE_IDENTIFIER_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
 const POISON_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
 const IMAGE_DATA_URL_PATTERN = /^data:(image\/(?:png|jpeg|gif|webp|bmp|avif|x-icon));base64,([A-Za-z0-9+/]*={0,2})$/i;
+
+export const APP_RENDERER_SCHEME = 'desktop-console';
+export const APP_RENDERER_HOST = 'app';
+export const LOCAL_IMAGE_SCHEME = 'desktop-console-image';
+export const LOCAL_IMAGE_HOST = 'local';
 
 export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 
@@ -64,6 +70,55 @@ export function normalizeRendererDevServerUrl(value: unknown, isPackaged: boolea
   } catch {
     return null;
   }
+}
+
+export function isTrustedRendererUrl(
+  value: unknown,
+  options: { isPackaged: boolean; devServerUrl?: unknown },
+): boolean {
+  if (typeof value !== 'string' || !value || value.length > 4096) return false;
+  try {
+    const parsed = new URL(value);
+    if (parsed.protocol === `${APP_RENDERER_SCHEME}:`) {
+      return parsed.hostname === APP_RENDERER_HOST
+        && !parsed.username
+        && !parsed.password
+        && !parsed.port;
+    }
+    if (options.isPackaged) return false;
+    const normalizedDevServerUrl = normalizeRendererDevServerUrl(options.devServerUrl, false);
+    if (!normalizedDevServerUrl) return false;
+    return parsed.origin === new URL(normalizedDevServerUrl).origin;
+  } catch {
+    return false;
+  }
+}
+
+export function resolveContainedPath(rootPath: string, requestPath: unknown): string | null {
+  if (typeof requestPath !== 'string' || requestPath.length > 4096 || requestPath.includes('\0')) return null;
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(requestPath);
+  } catch {
+    return null;
+  }
+  const relativePath = decoded.replace(/^[/\\]+/, '');
+  if (!relativePath) return null;
+  const root = path.resolve(rootPath);
+  const candidate = path.resolve(root, relativePath);
+  const relative = path.relative(root, candidate);
+  if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) return null;
+  return candidate;
+}
+
+export function resolveSafeLocalFilePath(value: unknown, platform = process.platform): string | null {
+  if (typeof value !== 'string' || !value || value.length > 4096 || value.includes('\0')) return null;
+  if (platform === 'win32') {
+    if (!/^[A-Za-z]:[\\/]/.test(value)) return null;
+    return path.win32.resolve(value);
+  }
+  if (!value.startsWith('/') || value.startsWith('//')) return null;
+  return path.posix.resolve(value);
 }
 
 export function normalizeHttpUrl(

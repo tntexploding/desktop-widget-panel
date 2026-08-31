@@ -4,7 +4,12 @@ import type {
   AssistantActionSnapshotOptions,
   AssistantBriefSnapshotOptions,
   AssistantBriefRelayStatus,
+  AssistantCenterOpenRequest,
+  AssistantControlSnapshot,
+  AssistantQuickActionKey,
+  AssistantReminderSnoozeRequest,
   CreateAssistantActionRequest,
+  UpdateAssistantControlSettingsRequest,
   UpdateAssistantActionRequest,
 } from '../shared/types';
 
@@ -25,6 +30,14 @@ contextBridge.exposeInMainWorld('electronAPI', {
   reportRendererError: (data: any) => ipcRenderer.invoke('desktopRuntime:reportRendererError', data),
   onDesktopRuntimeSnapshot: (callback: (data: any) => void) => subscribe('desktop-runtime-snapshot', callback),
   onOpenRuntimeCenter: (callback: () => void) => subscribe('desktop-runtime-open-center', callback),
+  // 主动提醒与快捷执行
+  getAssistantControlSnapshot: () => ipcRenderer.invoke('assistantControl:getSnapshot'),
+  updateAssistantControlSettings: (patch: UpdateAssistantControlSettingsRequest) => ipcRenderer.invoke('assistantControl:updateSettings', patch),
+  snoozeAssistantReminder: (request: AssistantReminderSnoozeRequest) => ipcRenderer.invoke('assistantControl:snooze', request),
+  dismissAssistantReminder: (reminderId: string) => ipcRenderer.invoke('assistantControl:dismissReminder', reminderId),
+  executeAssistantQuickAction: (action: AssistantQuickActionKey) => ipcRenderer.invoke('assistantControl:executeQuickAction', action),
+  onAssistantControlSnapshot: (callback: (data: AssistantControlSnapshot) => void) => subscribe('assistant-control-snapshot', callback),
+  onOpenAssistantCenter: (callback: (data: AssistantCenterOpenRequest) => void) => subscribe('assistant-control-open-center', callback),
   // 系统监控
   startMonitor: () => ipcRenderer.invoke('monitor:start'),
   stopMonitor: () => ipcRenderer.invoke('monitor:stop'),

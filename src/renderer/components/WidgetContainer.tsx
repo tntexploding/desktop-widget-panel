@@ -4,6 +4,7 @@ import './WidgetContainer.css';
 import ContextMenu, { MenuDivider, closeAllContextMenus } from './ContextMenu';
 import { settingsPanelRegistry } from '../widgets';
 import CommonSettingsPanel from '../widgets/CommonSettingsPanel';
+import { displayImageUrl } from '../display-image';
 
 interface Props {
   config: WidgetConfig;
@@ -70,7 +71,7 @@ function WidgetContainer({ config, panelSettings, onRemove, onSettingsChange, on
   // 磁贴背景图片
   const bgImageStyle: React.CSSProperties = {};
   if (effectiveStyle.bgImage) {
-    bgImageStyle.backgroundImage = `url(${effectiveStyle.bgImage})`;
+    bgImageStyle.backgroundImage = `url(${displayImageUrl(effectiveStyle.bgImage)})`;
     bgImageStyle.backgroundSize = effectiveStyle.bgImageFit === 'fill' ? '100% 100%' : (effectiveStyle.bgImageFit || 'cover');
     bgImageStyle.backgroundPosition = 'center';
     bgImageStyle.backgroundRepeat = 'no-repeat';

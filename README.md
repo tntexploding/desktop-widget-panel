@@ -9,7 +9,7 @@
 [![React](https://img.shields.io/badge/React-18-61DAFB.svg)](https://reactjs.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6.svg)](https://www.typescriptlang.org/)
 
-Windows 桌面磁贴控制台，基于 Electron + React + TypeScript 构建。面板以透明无边框窗口覆盖桌面，在 24 列网格中承载可拖拽、缩放和持久化的磁贴。项目已经包含系统监控、通用 API 展示、QQ 消息、日程、信息聚合、行动收件箱、今日简报、认证云端投影、快捷启动、任务自动化和本地插件扩展能力。
+Windows 桌面磁贴控制台，基于 Electron + React + TypeScript 构建。面板以透明无边框窗口覆盖桌面，在 24 列网格中承载可拖拽、缩放和持久化的磁贴。项目已经包含系统监控、通用 API 展示、QQ 消息、日程、信息聚合、行动收件箱、今日简报、主动提醒、快捷执行、认证云端投影、任务自动化和本地插件扩展能力。
 
 ## 功能特性
 
@@ -21,6 +21,8 @@ Windows 桌面磁贴控制台，基于 Electron + React + TypeScript 构建。�
 - 安装版可选择随 Windows 启动及自启时静默驻留；`Alt+F4` 默认隐藏到托盘
 - 异常会话识别、渲染进程限次恢复、凭据脱敏轮转日志和最近 7 份本地快照
 - 首次启动引导与运行维护中心，集中管理常驻行为、备份、核心布局和只读诊断
+- 助手中心集中呈现下一项日程、快速捕获、到期提醒、Codex 与娱乐入口
+- 日程和行动可在后台生成去重提醒，支持静默时段、稍后提醒、忽略及重启恢复
 - 13 种内置磁贴和本地插件扩展系统
 - 磁贴右键设置：标题、类型专属配置、背景、边框、透明度和发光效果
 - 面板空白处右键设置：网格背景、图片背景和图片模式下的默认磁贴透明度
@@ -71,7 +73,7 @@ npx tsc -p tsconfig.json --noEmit
 npm start
 ```
 
-`scripts/dev-electron.js` 会先编译主进程，再启动 Electron，并通过环境变量让窗口加载 `http://localhost:5173`。执行 `npm run build` 后，`npm start` 会直接加载 `dist/renderer` 中的生产构建。`npm run dist:win` 输出 `release/DesktopConsole-Setup-0.2.0-x64.exe`；当前未配置发布者代码签名证书，Windows 可能显示“未知发布者”。
+`scripts/dev-electron.js` 会先编译主进程，再启动 Electron，并通过环境变量让窗口加载 `http://localhost:5173`。执行 `npm run build` 后，`npm start` 会通过受控的 `desktop-console://app/` 协议加载 `dist/renderer` 中的生产构建。`npm run dist:win` 输出 `release/DesktopConsole-Setup-0.3.0-x64.exe`；当前未配置发布者代码签名证书，Windows 可能显示“未知发布者”。
 
 在 Windows PowerShell 执行策略阻止 `npm.ps1` 时，可将命令写为 `npm.cmd` 和 `npx.cmd`。
 
@@ -81,8 +83,9 @@ npm start
 2. 全新数据目录默认创建“下一项、今日简报、行动收件箱、群聊聚合、配置诊断”；已有布局不会被覆盖。
 3. 拖动磁贴标题栏移动位置，拖动右下角调整大小。
 4. 右键磁贴配置内容和样式；右键面板空白处配置全局背景。
-5. 点击右下角 `+` 添加其他磁贴，点击“维护”管理常驻、备份、日志和诊断。
-6. 通过系统托盘选择其他显示器，或使用 `Ctrl+Shift+D` 显示/隐藏面板；默认只有托盘“退出”会结束常驻服务。关闭“关闭时驻留托盘”后，关闭最后一个面板也会退出。
+5. 点击右下角“助手”打开助手中心，可直接按 Enter 捕获行动、处理提醒，或启动 Codex 和 Bilibili。
+6. 点击右下角 `+` 添加其他磁贴，点击“维护”管理常驻、备份、日志和诊断。
+7. 通过系统托盘选择其他显示器，或使用 `Ctrl+Shift+D` 显示/隐藏面板；默认只有托盘“退出”会结束常驻服务。关闭“关闭时驻留托盘”后，关闭最后一个面板也会退出。
 
 个人课表路径、节次、QQ/AstrBot/NapCat 安装路径和可选设备中继通过本地配置提供。可以复制 `config/personal.example.json` 为 `config/personal.local.json` 后填写，也可以在“配置诊断”磁贴中结构化编辑；本地文件已被 Git 忽略。QQ 磁贴中的 NapCat 地址留空时，会自动读取当前快速登录账号对应的 OneBot HTTP 配置和令牌。
 
@@ -119,6 +122,7 @@ desktop-widget-panel/
 │   │   ├── assistant-action-service.ts # 本地行动校验、去重、排序与持久化
 │   │   ├── assistant-brief-service.ts # 日程、行动和主题的只读设备投影
 │   │   ├── assistant-brief-relay.ts # 手动发布、超时控制和本地失败队列
+│   │   ├── assistant-control-service.ts # 主动提醒、静默时段、去重和快捷目标
 │   │   ├── brief-relay-endpoint.ts # HTTPS / 本机 HTTP 地址安全策略
 │   │   ├── aggregation-engine.ts      # 群消息标准化、主题聚类与兴趣评分
 │   │   ├── aggregation-simulator.ts   # 本地模拟数据解析、评分轨迹与反馈沙盒
@@ -126,6 +130,8 @@ desktop-widget-panel/
 │   │   ├── information-aggregation-service.ts # 采集、去重、持久化和反馈
 │   │   ├── personal-config.ts        # 个人配置加载、路径解析与校验
 │   │   ├── task-scheduler.ts        # 任务执行、调度、日志和通知
+│   │   ├── ipc-security.ts          # 渲染进程 IPC 来源统一校验
+│   │   ├── renderer-protocol.ts     # 受控渲染资源和本地图片协议
 │   │   └── plugin-loader.ts         # 用户插件文件扫描与读取
 │   ├── preload/
 │   │   └── index.ts                 # contextBridge API 暴露
@@ -134,6 +140,7 @@ desktop-widget-panel/
 │       ├── App.tsx                  # 网格布局、磁贴管理和跨磁贴通信
 │       ├── plugin-runtime.ts        # 本地插件协议模块导入与注册
 │       ├── components/
+│       │   ├── AssistantControl/    # 助手中心、快速捕获、提醒与设置
 │       │   ├── WidgetContainer.tsx  # 磁贴外壳和通用右键设置
 │       │   ├── ContextMenu.tsx      # 右键菜单和通用表单控件
 │       │   ├── PanelSettingsMenu.tsx # 面板背景设置
@@ -197,6 +204,7 @@ desktop-widget-panel/
     ├── qq-checkpoints.json      # QQ 消息增量读取位置
     ├── information-aggregation/ # 群消息、游标与本地兴趣反馈
     ├── assistant-actions/       # 手动事项与聚合主题生成的本地行动
+    ├── assistant-control/       # 提醒状态、静默设置和快捷目标（不保存正文）
     ├── assistant-brief-relay-state.json
     ├── widgets/                 # 每个磁贴独立保存的配置
     ├── tasks/task-log.jsonl     # 任务执行日志，最近 500 条
@@ -211,7 +219,7 @@ desktop-widget-panel/
 ┌──────────────────────────────────────────────────────┐
 │                    Electron Main                     │
 │  窗口 / 托盘 / IPC                                   │
-│  storage · agenda · assistant-action · assistant-brief│
+│  storage · agenda · assistant-action · assistant-control│
 │  qq-runtime-manager · qq-bridge · aggregation        │
 │  task-scheduler · plugin-loader                      │
 └───────────────────────┬──────────────────────────────┘
@@ -243,6 +251,8 @@ desktop-widget-panel/
 14. 任务计划磁贴启动调度器 → `task-scheduler.ts` 每秒检查 → 执行、日志和通知
 15. 任务启用联动 → IPC 广播 → `App.tsx` 将数据注入第一个日程或快捷启动磁贴
 16. 插件启动加载 → 主进程读取文件 → IPC 传输代码 → 渲染进程动态注册磁贴
+17. 提醒服务合并日程和行动 → 静默时段与持久化去重 → 系统通知或助手中心待处理列表
+18. 助手中心快捷执行 → 主进程校验固定目标 → 启动 Codex 或打开配置后的 Bilibili 地址
 
 ### 跨磁贴联动
 
@@ -276,16 +286,18 @@ desktop-widget-panel/
 - [今日简报与设备投影 V1](docs/今日简报与设备投影V1.md)
 - [云端简报中继 V1](docs/云端简报中继V1.md)
 - [V0.2 常驻运行与维护](docs/V0.2常驻运行与维护.md)
+- [V0.3 主动提醒与快捷执行](docs/V0.3主动提醒与快捷执行.md)
 
 ## 当前边界
 
 - 项目面向 Windows 桌面环境，其他系统未做完整适配验证。
 - Windows x64 NSIS 安装包与免安装目录已经可生成，但尚未配置可信发布者代码签名和自动更新。
-- 安装构建已收紧 Electron Fuses 并强制校验/加载 `app.asar`；渲染器仍使用 `file://`，迁移到受控自定义协议后才能关闭该协议的额外权限。
+- 安装构建已收紧 Electron Fuses 并强制校验/加载 `app.asar`；生产渲染器改用受控自定义协议，并关闭 `file://` 的额外权限。所有渲染进程 IPC 入口会统一校验顶层框架和来源。
 - 本地快照当前提供创建、保留和打开目录；应用内校验恢复流程尚未实现，恢复需在应用退出后手动操作。
 - QQ 能力依赖本机 NapCat/AstrBot，当前切换管理器只支持 Windows。
 - 旧版 `.xls` 课表读取依赖 Windows ACE OLEDB 16；格式无法定位的“其它课程”需手动补入日程。
 - 今日简报的只读协议、认证中继、Windows 手动发布和 320×240 参考客户端已经完成；后台自动同步、设备注册/吊销和模型生成式摘要仍属于下一阶段。
+- 主动提醒依赖 DesktopConsole 进程驻留；退出应用后不会由独立 Windows 服务继续执行。V0.3 仍不主动接入真实 QQ。
 - 插件是受信任的本地脚本，不应安装来源不明的插件。
 - 主进程任务调度器预留了 `cron` 类型，但当前界面只提供单次、每天、每周和间隔触发。
 

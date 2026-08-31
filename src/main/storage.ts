@@ -1,8 +1,9 @@
-import { app, ipcMain } from 'electron';
+import { app } from 'electron';
 import * as fs from 'fs';
 import * as path from 'path';
 import { isRecord, isSafeIdentifier, jsonByteLengthWithin } from './security-policy';
 import { CORE_WIDGET_PRESETS } from '../shared/core-layout';
+import { trustedIpcMain as ipcMain } from './ipc-security';
 
 const MAX_WIDGETS = 256;
 const MAX_WIDGET_BYTES = 2 * 1024 * 1024;

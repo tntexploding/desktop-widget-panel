@@ -111,7 +111,7 @@ function FirstRunWizard({
             <div className="first-run-index" aria-hidden="true">01</div>
             <div>
               <h3 id="first-run-position-title">个人信息聚合与执行台</h3>
-              <p className="first-run-lead">V0.2 先把“下一项日程、今日重点、待执行行动、群聊主题”放进一个常驻界面。真实 QQ 接入仍由你之后主动配置。</p>
+              <p className="first-run-lead">当前版本先把“下一项日程、今日重点、待执行行动、群聊主题”放进一个常驻界面。真实 QQ 接入仍由你之后主动配置。</p>
               <ul className="first-run-principles">
                 <li><strong>本机优先</strong><span>布局、行动和聚合缓存默认只落在本机。</span></li>
                 <li><strong>显式联网</strong><span>设备中继仍需配置后手动发布，不会自动上传简报。</span></li>

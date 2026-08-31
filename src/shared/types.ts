@@ -10,6 +10,14 @@ export interface ElectronAPI {
   reportRendererError: (data: { message: string; stack?: string; source?: string }) => Promise<{ success: boolean }>;
   onDesktopRuntimeSnapshot: (callback: (data: DesktopRuntimeSnapshot) => void) => () => void;
   onOpenRuntimeCenter: (callback: () => void) => () => void;
+  // 主动提醒与快捷执行
+  getAssistantControlSnapshot: () => Promise<AssistantControlSnapshot>;
+  updateAssistantControlSettings: (patch: UpdateAssistantControlSettingsRequest) => Promise<AssistantControlSnapshot>;
+  snoozeAssistantReminder: (request: AssistantReminderSnoozeRequest) => Promise<AssistantReminderMutationResult>;
+  dismissAssistantReminder: (reminderId: string) => Promise<AssistantReminderMutationResult>;
+  executeAssistantQuickAction: (action: AssistantQuickActionKey) => Promise<AssistantQuickActionResult>;
+  onAssistantControlSnapshot: (callback: (data: AssistantControlSnapshot) => void) => () => void;
+  onOpenAssistantCenter: (callback: (data: AssistantCenterOpenRequest) => void) => () => void;
   // 系统监控
   startMonitor: () => Promise<any>;
   stopMonitor: () => Promise<any>;
@@ -189,6 +197,101 @@ export interface AgendaSnapshot {
   next: AgendaItem | null;
   upcoming: AgendaItem[];
   warnings: string[];
+}
+
+export interface AssistantReminderSettings {
+  enabled: boolean;
+  agendaEnabled: boolean;
+  agendaLeadMinutes: number;
+  actionsEnabled: boolean;
+  actionLeadMinutes: number;
+  quietHoursEnabled: boolean;
+  quietHoursStart: string;
+  quietHoursEnd: string;
+  defaultSnoozeMinutes: number;
+}
+
+export interface AssistantQuickActionSettings {
+  codexTarget: string;
+  entertainmentUrl: string;
+}
+
+export interface AssistantControlSettings {
+  schemaVersion: 1;
+  reminders: AssistantReminderSettings;
+  quickActions: AssistantQuickActionSettings;
+}
+
+export interface UpdateAssistantControlSettingsRequest {
+  reminders?: Partial<AssistantReminderSettings>;
+  quickActions?: Partial<AssistantQuickActionSettings>;
+}
+
+export type AssistantReminderSource = 'agenda' | 'action';
+export type AssistantReminderStatus = 'upcoming' | 'due' | 'snoozed' | 'delivered';
+
+export interface AssistantReminderItem {
+  id: string;
+  source: AssistantReminderSource;
+  sourceId: string;
+  title: string;
+  dueAt: string;
+  remindAt: string;
+  expiresAt: string;
+  detail: string;
+  status: AssistantReminderStatus;
+  location?: string;
+  priority?: AssistantActionPriority;
+  snoozedUntil?: string;
+  deliveredAt?: string;
+}
+
+export interface AssistantQuickActionStatus {
+  key: AssistantQuickActionKey;
+  label: string;
+  available: boolean;
+  configured: boolean;
+  detail: string;
+}
+
+export interface AssistantControlSnapshot {
+  schemaVersion: 1;
+  generatedAt: string;
+  settings: AssistantControlSettings;
+  quietHoursActive: boolean;
+  nextAgenda: AgendaItem | null;
+  actionCounts: Pick<AssistantActionSnapshot['counts'], 'open' | 'scheduled' | 'unscheduled' | 'overdue'>;
+  reminders: {
+    pending: AssistantReminderItem[];
+    recent: AssistantReminderItem[];
+  };
+  quickActions: {
+    codex: AssistantQuickActionStatus;
+    entertainment: AssistantQuickActionStatus;
+  };
+  warnings: string[];
+}
+
+export interface AssistantReminderSnoozeRequest {
+  reminderId: string;
+  minutes?: number;
+}
+
+export interface AssistantReminderMutationResult {
+  success: boolean;
+  error?: string;
+  snapshot: AssistantControlSnapshot;
+}
+
+export type AssistantQuickActionKey = 'codex' | 'entertainment';
+
+export interface AssistantQuickActionResult {
+  success: boolean;
+  error?: string;
+}
+
+export interface AssistantCenterOpenRequest {
+  focus?: 'capture' | 'reminders' | 'overview';
 }
 
 export type AssistantActionStatus = 'open' | 'done' | 'dismissed';

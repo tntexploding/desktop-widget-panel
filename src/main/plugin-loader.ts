@@ -1,8 +1,9 @@
-import { app, ipcMain, protocol } from 'electron';
+import { app, protocol } from 'electron';
 import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 import { isRecord, isSafeIdentifier, jsonByteLengthWithin } from './security-policy';
+import { trustedIpcMain as ipcMain } from './ipc-security';
 
 const MAX_MANIFEST_BYTES = 64 * 1024;
 const MAX_SCRIPT_BYTES = 1024 * 1024;

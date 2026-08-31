@@ -5,7 +5,7 @@ import 'react-grid-layout/css/styles.css';
 import 'react-resizable/css/styles.css';
 import './App.css';
 import { WidgetConfig, PanelSettings, defaultPanelSettings } from '../shared/types';
-import type { DesktopRuntimeSnapshot } from '../shared/types';
+import type { AssistantCenterOpenRequest, AssistantControlSnapshot, DesktopRuntimeSnapshot } from '../shared/types';
 import { CORE_WIDGET_PRESETS } from '../shared/core-layout';
 import WidgetContainer from './components/WidgetContainer';
 import { closeAllContextMenus } from './components/ContextMenu';
@@ -15,6 +15,8 @@ import { widgetRegistry, widgetTypes, registerPlugins } from './widgets';
 import { loadAllPlugins } from './plugin-runtime';
 import DesktopRuntimeCenter from './components/DesktopRuntimeCenter';
 import FirstRunWizard from './components/FirstRunWizard';
+import { displayImageUrl } from './display-image';
+import AssistantControlCenter from './components/AssistantControl/AssistantControlCenter';
 
 
 
@@ -63,6 +65,9 @@ function App() {
   const [panelMenuVisible, setPanelMenuVisible] = useState(false);
   const [runtimeSnapshot, setRuntimeSnapshot] = useState<DesktopRuntimeSnapshot | null>(null);
   const [runtimeCenterVisible, setRuntimeCenterVisible] = useState(false);
+  const [assistantSnapshot, setAssistantSnapshot] = useState<AssistantControlSnapshot | null>(null);
+  const [assistantCenterVisible, setAssistantCenterVisible] = useState(false);
+  const [assistantCenterFocus, setAssistantCenterFocus] = useState<AssistantCenterOpenRequest['focus']>('overview');
   const [firstRunVisible, setFirstRunVisible] = useState(false);
   const [recoveryNoticeVisible, setRecoveryNoticeVisible] = useState(true);
   const appRef = useRef<HTMLDivElement>(null);
@@ -132,11 +137,24 @@ function App() {
           const snapshot = await window.electronAPI.getDesktopRuntimeSnapshot();
           if (!cancelled) {
             setRuntimeSnapshot(snapshot);
-            setFirstRunVisible(snapshot.onboardingRequired);
+            if (snapshot.onboardingRequired) {
+              setAssistantCenterVisible(false);
+              setRuntimeCenterVisible(false);
+              setFirstRunVisible(true);
+            }
           }
         }
       } catch (e) {
         console.error('[App] failed to load desktop runtime state:', e);
+      }
+
+      try {
+        if (window.electronAPI?.getAssistantControlSnapshot) {
+          const snapshot = await window.electronAPI.getAssistantControlSnapshot();
+          if (!cancelled) setAssistantSnapshot(snapshot);
+        }
+      } catch (e) {
+        console.error('[App] failed to load assistant control state:', e);
       }
       if (!cancelled) setLoaded(true);
     };
@@ -153,7 +171,18 @@ function App() {
       setRuntimeSnapshot(snapshot);
     });
     const unsubscribeOpenCenter = window.electronAPI?.onOpenRuntimeCenter?.(() => {
+      setAssistantCenterVisible(false);
+      setFirstRunVisible(false);
       setRuntimeCenterVisible(true);
+    });
+    const unsubscribeAssistant = window.electronAPI?.onAssistantControlSnapshot?.((snapshot) => {
+      setAssistantSnapshot(snapshot);
+    });
+    const unsubscribeOpenAssistant = window.electronAPI?.onOpenAssistantCenter?.((request) => {
+      setRuntimeCenterVisible(false);
+      setFirstRunVisible(false);
+      setAssistantCenterFocus(request?.focus || 'overview');
+      setAssistantCenterVisible(true);
     });
 
     const reportError = (event: ErrorEvent) => {
@@ -176,6 +205,8 @@ function App() {
     return () => {
       unsubscribeRuntime?.();
       unsubscribeOpenCenter?.();
+      unsubscribeAssistant?.();
+      unsubscribeOpenAssistant?.();
       window.removeEventListener('error', reportError);
       window.removeEventListener('unhandledrejection', reportRejection);
     };
@@ -471,6 +502,13 @@ function App() {
     });
   }, []);
 
+  const openAssistantCenter = (focus: AssistantCenterOpenRequest['focus'] = 'overview') => {
+    setRuntimeCenterVisible(false);
+    setFirstRunVisible(false);
+    setAssistantCenterFocus(focus);
+    setAssistantCenterVisible(true);
+  };
+
   return (
     <div className="app" ref={appRef} style={appStyle} onContextMenu={handleAppContextMenu}>
       {/* 背景图片层 */}
@@ -480,7 +518,7 @@ function App() {
           style={{
             position: 'absolute',
             inset: 0,
-            backgroundImage: `url(${panelSettings.bgImage})`,
+            backgroundImage: `url(${displayImageUrl(panelSettings.bgImage)})`,
             backgroundSize: panelSettings.bgImageFit === 'fill' ? '100% 100%' : (panelSettings.bgImageFit || 'cover'),
             backgroundPosition: 'center',
             backgroundRepeat: 'no-repeat',
@@ -543,6 +581,21 @@ function App() {
         })}
       </ResponsiveGridLayout>
 
+      <div className="assistant-entry-area">
+        <button
+          type="button"
+          className={`assistant-entry-btn${assistantSnapshot?.reminders.pending.some((item) => item.status === 'due') ? ' has-due' : ''}`}
+          aria-label="打开助手控制中心"
+          title="助手控制中心"
+          onClick={() => openAssistantCenter('overview')}
+        >
+          <span>助手</span>
+          {assistantSnapshot && assistantSnapshot.reminders.pending.length > 0 && (
+            <strong aria-label={`${assistantSnapshot.reminders.pending.length} 项提醒`}>{assistantSnapshot.reminders.pending.length}</strong>
+          )}
+        </button>
+      </div>
+
       {/* 添加磁贴按钮 */}
       <div className="runtime-entry-area">
         <button
@@ -550,7 +603,7 @@ function App() {
           className="runtime-entry-btn"
           aria-label="打开运行维护中心"
           title="运行维护"
-          onClick={() => setRuntimeCenterVisible(true)}
+          onClick={() => { setAssistantCenterVisible(false); setFirstRunVisible(false); setRuntimeCenterVisible(true); }}
         >维护</button>
       </div>
 
@@ -592,7 +645,7 @@ function App() {
         </div>
       )}
 
-      {runtimeSnapshot && runtimeCenterVisible && (
+      {runtimeSnapshot && runtimeCenterVisible && !firstRunVisible && (
         <DesktopRuntimeCenter
           snapshot={runtimeSnapshot}
           presentCoreTypes={CORE_WIDGET_PRESETS.filter((preset) => widgets.some((widget) => widget.type === preset.type)).map((preset) => preset.type)}
@@ -601,6 +654,15 @@ function App() {
           onEnsureCoreWidgets={ensureCoreWidgets}
           onOpenOnboarding={() => { setRuntimeCenterVisible(false); setFirstRunVisible(true); }}
           onClose={() => setRuntimeCenterVisible(false)}
+        />
+      )}
+
+      {assistantCenterVisible && !runtimeCenterVisible && !firstRunVisible && (
+        <AssistantControlCenter
+          snapshot={assistantSnapshot}
+          initialFocus={assistantCenterFocus}
+          onSnapshot={setAssistantSnapshot}
+          onClose={() => setAssistantCenterVisible(false)}
         />
       )}
 

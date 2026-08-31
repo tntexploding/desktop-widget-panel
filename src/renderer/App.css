@@ -105,6 +105,58 @@ html, body, #root {
   z-index: 100;
 }
 
+.assistant-entry-area {
+  position: fixed;
+  right: 128px;
+  bottom: 20px;
+  z-index: 100;
+}
+
+.assistant-entry-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-width: 58px;
+  height: 40px;
+  padding: 0 10px;
+  border: 1px solid rgba(0, 180, 255, 0.42);
+  border-left: 3px solid #18d1ff;
+  border-radius: 2px;
+  background: rgba(0, 25, 42, 0.94);
+  color: #b6e8f8;
+  font-family: 'Microsoft YaHei', sans-serif;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+}
+
+.assistant-entry-btn strong {
+  display: grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  background: rgba(24, 209, 255, 0.16);
+  color: #76e4ff;
+  font-family: Consolas, monospace;
+  font-size: 9px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.assistant-entry-btn:hover,
+.assistant-entry-btn.has-due {
+  border-color: #18d1ff;
+  background: rgba(0, 78, 112, 0.86);
+  color: #f0fbff;
+}
+
+.assistant-entry-btn.has-due strong {
+  background: #18d1ff;
+  color: #041019;
+}
+
 .runtime-entry-btn {
   min-width: 52px;
   height: 40px;
@@ -123,6 +175,13 @@ html, body, #root {
   border-color: #00b4ff;
   background: rgba(0, 78, 112, 0.72);
   color: #d9f5ff;
+}
+
+.assistant-entry-btn:focus-visible,
+.runtime-entry-btn:focus-visible,
+.add-btn:focus-visible {
+  outline: 2px solid #18d1ff;
+  outline-offset: 2px;
 }
 
 .runtime-recovery-banner {
