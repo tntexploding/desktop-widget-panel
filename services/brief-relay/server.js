@@ -7,8 +7,12 @@ const { createBriefValidator } = require('./contract');
 const { BriefStore, snapshotEtag, stableStringify } = require('./storage');
 
 const TOKEN_PATTERN = /^[A-Za-z0-9._~+\/-]+={0,2}$/;
+const DEVICE_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const DEVICE_TOKEN_PATTERN = /^dcv1\.[0-9a-f-]{36}\.[A-Za-z0-9_-]{43}$/;
 const DEFAULT_MAX_SNAPSHOT_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const DEFAULT_FUTURE_TOLERANCE_MS = 5 * 60 * 1000;
+const DEFAULT_DEVICE_TTL_DAYS = 90;
+const DEFAULT_CLIENT_STALE_AFTER_MS = 15 * 60 * 1000;
 
 class HttpError extends Error {
   constructor(status, code, message, details) {
@@ -34,6 +38,9 @@ function loadServerConfig(environment = process.env) {
     writeToken: String(environment.BRIEF_RELAY_WRITE_TOKEN || '').trim(),
     readToken: String(environment.BRIEF_RELAY_READ_TOKEN || '').trim(),
     retentionCount: boundedInteger(environment.BRIEF_RELAY_RETENTION_COUNT, 24, 1, 1000),
+    maxDevices: boundedInteger(environment.BRIEF_RELAY_MAX_DEVICES, 64, 1, 256),
+    defaultDeviceTtlDays: boundedInteger(environment.BRIEF_RELAY_DEVICE_TTL_DAYS, DEFAULT_DEVICE_TTL_DAYS, 1, 365),
+    clientStaleAfterMs: boundedInteger(environment.BRIEF_RELAY_CLIENT_STALE_AFTER_MS, DEFAULT_CLIENT_STALE_AFTER_MS, 60000, 604800000),
     maxBodyBytes: boundedInteger(environment.BRIEF_RELAY_MAX_BODY_BYTES, 262144, 16384, 1048576),
     maxSnapshotAgeMs: boundedInteger(environment.BRIEF_RELAY_MAX_SNAPSHOT_AGE_MS, DEFAULT_MAX_SNAPSHOT_AGE_MS, 300000, 2592000000),
     futureToleranceMs: boundedInteger(environment.BRIEF_RELAY_FUTURE_TOLERANCE_MS, DEFAULT_FUTURE_TOLERANCE_MS, 0, 3600000),
@@ -44,13 +51,19 @@ function loadServerConfig(environment = process.env) {
 }
 
 function validateServerConfig(config) {
-  for (const [name, token] of [['BRIEF_RELAY_WRITE_TOKEN', config.writeToken], ['BRIEF_RELAY_READ_TOKEN', config.readToken]]) {
+  for (const [name, token] of [['BRIEF_RELAY_WRITE_TOKEN', config.writeToken]]) {
     if (typeof token !== 'string' || token.length < 32 || token.length > 512
       || !TOKEN_PATTERN.test(token) || /^replace-with-/i.test(token)) {
       throw new Error(`${name} must contain 32 to 512 bearer-token-safe characters`);
     }
   }
-  if (config.writeToken === config.readToken) throw new Error('Read and write tokens must be different');
+  if (config.readToken) {
+    if (typeof config.readToken !== 'string' || config.readToken.length < 32 || config.readToken.length > 512
+      || !TOKEN_PATTERN.test(config.readToken) || /^replace-with-/i.test(config.readToken)) {
+      throw new Error('BRIEF_RELAY_READ_TOKEN must be empty or contain 32 to 512 bearer-token-safe characters');
+    }
+    if (config.writeToken === config.readToken) throw new Error('Read and write tokens must be different');
+  }
   if (config.allowedOrigin) {
     const origin = new URL(config.allowedOrigin);
     if (origin.origin !== config.allowedOrigin || !['http:', 'https:'].includes(origin.protocol)) {
@@ -73,6 +86,38 @@ function requireBearerToken(request, expected) {
   }
 }
 
+function bearerToken(request) {
+  const match = /^Bearer ([^\s]+)$/.exec(request.headers.authorization || '');
+  return match?.[1] || '';
+}
+
+function deviceTokenHash(token) {
+  return crypto.createHash('sha256').update(token).digest('hex');
+}
+
+function createDeviceCredential(deviceId) {
+  return `dcv1.${deviceId}.${crypto.randomBytes(32).toString('base64url')}`;
+}
+
+function cleanDeviceName(value) {
+  if (typeof value !== 'string') return '';
+  const name = value.normalize('NFKC').trim();
+  if (!name || Array.from(name).length > 64 || /[\u0000-\u001f\u007f]/.test(name)) return '';
+  return name;
+}
+
+function deviceExpiry(now, days) {
+  return new Date(now.getTime() + days * 86400000).toISOString();
+}
+
+function requestDeviceTtlDays(value, fallback) {
+  if (value === undefined) return fallback;
+  if (!Number.isInteger(value) || value < 1 || value > 365) {
+    throw new HttpError(422, 'invalid_device_ttl', 'Device credential lifetime must be an integer from 1 to 365 days');
+  }
+  return value;
+}
+
 function corsHeaders(request, allowedOrigin) {
   if (!allowedOrigin) return {};
   if (request.headers.origin !== allowedOrigin) return { Vary: 'Origin' };
@@ -80,7 +125,7 @@ function corsHeaders(request, allowedOrigin) {
     'Access-Control-Allow-Origin': allowedOrigin,
     'Access-Control-Allow-Headers': 'Authorization, Content-Type, If-None-Match',
     'Access-Control-Allow-Methods': 'GET, OPTIONS',
-    'Access-Control-Expose-Headers': 'ETag, X-Brief-Revision, X-Brief-Received-At',
+    'Access-Control-Expose-Headers': 'ETag, X-Brief-Revision, X-Brief-Received-At, X-Brief-Stale-After, X-Device-Id, X-Device-Expires-At, X-Relay-Time',
     'Access-Control-Max-Age': '600',
     Vary: 'Origin',
   };
@@ -140,6 +185,35 @@ function quotedEtag(etag) {
   return `"${etag}"`;
 }
 
+function authenticateReadDevice(request, config, store, currentTime) {
+  const token = bearerToken(request);
+  if (!token) throw new HttpError(401, 'unauthorized', 'A valid device bearer token is required');
+  if (config.readToken && tokenMatches(token, config.readToken)) {
+    return { id: 'legacy', name: 'Legacy shared reader', status: 'active' };
+  }
+  if (!DEVICE_TOKEN_PATTERN.test(token)) {
+    throw new HttpError(401, 'unauthorized', 'A valid device bearer token is required');
+  }
+  const device = store.findDeviceByTokenHash(deviceTokenHash(token), currentTime);
+  if (!device) throw new HttpError(401, 'unauthorized', 'A valid device bearer token is required');
+  if (device.status === 'revoked') throw new HttpError(401, 'device_revoked', 'This device credential has been revoked');
+  if (device.status === 'expired') throw new HttpError(401, 'device_credential_expired', 'This device credential has expired');
+  return device;
+}
+
+function deviceResponse(device) {
+  return {
+    id: device.id,
+    name: device.name,
+    status: device.status,
+    createdAt: device.createdAt,
+    updatedAt: device.updatedAt,
+    expiresAt: device.expiresAt,
+    ...(device.revokedAt ? { revokedAt: device.revokedAt } : {}),
+    ...(device.lastSeenAt ? { lastSeenAt: device.lastSeenAt } : {}),
+  };
+}
+
 function createRelayServer(config, dependencies = {}) {
   validateServerConfig(config);
   const validator = createBriefValidator(config.schemaPath);
@@ -148,6 +222,9 @@ function createRelayServer(config, dependencies = {}) {
   const maxSnapshotAgeMs = boundedInteger(config.maxSnapshotAgeMs, DEFAULT_MAX_SNAPSHOT_AGE_MS, 300000, 2592000000);
   const futureToleranceMs = boundedInteger(config.futureToleranceMs, DEFAULT_FUTURE_TOLERANCE_MS, 0, 3600000);
   const maxBodyBytes = boundedInteger(config.maxBodyBytes, 262144, 16384, 1048576);
+  const maxDevices = boundedInteger(config.maxDevices, 64, 1, 256);
+  const defaultDeviceTtlDays = boundedInteger(config.defaultDeviceTtlDays, DEFAULT_DEVICE_TTL_DAYS, 1, 365);
+  const clientStaleAfterMs = boundedInteger(config.clientStaleAfterMs, DEFAULT_CLIENT_STALE_AFTER_MS, 60000, 604800000);
 
   const server = http.createServer(async (request, response) => {
     const cors = corsHeaders(request, config.allowedOrigin);
@@ -228,11 +305,109 @@ function createRelayServer(config, dependencies = {}) {
         return;
       }
 
+      if (requestUrl.pathname === '/api/v1/devices') {
+        requireBearerToken(request, config.writeToken);
+        if (request.method === 'GET') {
+          sendJson(response, 200, {
+            schemaId: 'desktop-console.device-registry',
+            schemaVersion: 1,
+            devices: store.listDevices(now()).map(deviceResponse),
+          });
+          return;
+        }
+        if (request.method !== 'POST') throw new HttpError(405, 'method_not_allowed', 'Only GET and POST are supported');
+        const mediaType = String(request.headers['content-type'] || '').split(';', 1)[0].trim().toLowerCase();
+        if (mediaType !== 'application/json') throw new HttpError(415, 'unsupported_media_type', 'Content-Type must be application/json');
+        const source = await readRequestBody(request, 8192);
+        let body;
+        try { body = JSON.parse(source); } catch { throw new HttpError(400, 'invalid_json', 'Request body is not valid JSON'); }
+        const name = cleanDeviceName(body?.name);
+        if (!name) throw new HttpError(422, 'invalid_device_name', 'Device name must contain 1 to 64 visible characters');
+        const devices = store.listDevices(now());
+        if (devices.some((device) => device.name.toLowerCase() === name.toLowerCase())) {
+          throw new HttpError(409, 'device_name_conflict', 'A device with this name already exists');
+        }
+        if (devices.filter((device) => device.status === 'active').length >= maxDevices) {
+          throw new HttpError(409, 'device_limit_reached', 'The active device limit has been reached');
+        }
+        if (store.deviceCount() >= maxDevices * 4) {
+          throw new HttpError(409, 'device_history_limit_reached', 'The retained device history limit has been reached');
+        }
+        const currentTime = now();
+        const id = crypto.randomUUID();
+        const token = createDeviceCredential(id);
+        const expiresAt = deviceExpiry(currentTime, requestDeviceTtlDays(body?.expiresInDays, defaultDeviceTtlDays));
+        const device = store.createDevice({
+          id,
+          name,
+          tokenHash: deviceTokenHash(token),
+          createdAt: currentTime.toISOString(),
+          expiresAt,
+        }, currentTime);
+        sendJson(response, 201, {
+          schemaId: 'desktop-console.device-credential',
+          schemaVersion: 1,
+          device: deviceResponse(device),
+          credential: { token, expiresAt },
+        });
+        return;
+      }
+
+      const credentialMatch = /^\/api\/v1\/devices\/([0-9a-f-]{36})\/credential$/.exec(requestUrl.pathname);
+      if (credentialMatch) {
+        if (request.method !== 'POST') throw new HttpError(405, 'method_not_allowed', 'Only POST is supported');
+        requireBearerToken(request, config.writeToken);
+        if (!DEVICE_ID_PATTERN.test(credentialMatch[1])) throw new HttpError(404, 'device_not_found', 'Device not found');
+        const mediaType = String(request.headers['content-type'] || '').split(';', 1)[0].trim().toLowerCase();
+        if (mediaType !== 'application/json') throw new HttpError(415, 'unsupported_media_type', 'Content-Type must be application/json');
+        const source = await readRequestBody(request, 4096);
+        let body;
+        try { body = JSON.parse(source || '{}'); } catch { throw new HttpError(400, 'invalid_json', 'Request body is not valid JSON'); }
+        const currentTime = now();
+        const devices = store.listDevices(currentTime);
+        const existing = devices.find((device) => device.id === credentialMatch[1]);
+        if (!existing) throw new HttpError(404, 'device_not_found', 'Device not found');
+        if (existing.status !== 'active' && devices.filter((device) => device.status === 'active').length >= maxDevices) {
+          throw new HttpError(409, 'device_limit_reached', 'The active device limit has been reached');
+        }
+        const token = createDeviceCredential(credentialMatch[1]);
+        const expiresAt = deviceExpiry(currentTime, requestDeviceTtlDays(body?.expiresInDays, defaultDeviceTtlDays));
+        const device = store.rotateDeviceCredential(
+          credentialMatch[1], deviceTokenHash(token), currentTime.toISOString(), expiresAt, currentTime,
+        );
+        if (!device) throw new HttpError(404, 'device_not_found', 'Device not found');
+        sendJson(response, 200, {
+          schemaId: 'desktop-console.device-credential',
+          schemaVersion: 1,
+          device: deviceResponse(device),
+          credential: { token, expiresAt },
+        });
+        return;
+      }
+
+      const revokeMatch = /^\/api\/v1\/devices\/([0-9a-f-]{36})\/revoke$/.exec(requestUrl.pathname);
+      if (revokeMatch) {
+        if (request.method !== 'POST') throw new HttpError(405, 'method_not_allowed', 'Only POST is supported');
+        requireBearerToken(request, config.writeToken);
+        if (!DEVICE_ID_PATTERN.test(revokeMatch[1])) throw new HttpError(404, 'device_not_found', 'Device not found');
+        const currentTime = now();
+        const device = store.revokeDevice(revokeMatch[1], currentTime.toISOString(), currentTime);
+        if (!device) throw new HttpError(404, 'device_not_found', 'Device not found');
+        sendJson(response, 200, {
+          schemaId: 'desktop-console.device-mutation',
+          schemaVersion: 1,
+          device: deviceResponse(device),
+        });
+        return;
+      }
+
       if (requestUrl.pathname === '/api/v1/brief/latest') {
         if (request.method !== 'GET') throw new HttpError(405, 'method_not_allowed', 'Only GET is supported');
-        requireBearerToken(request, config.readToken);
+        const currentTime = now();
+        const device = authenticateReadDevice(request, config, store, currentTime);
         const latest = store.latest();
         if (!latest) throw new HttpError(404, 'brief_not_found', 'No brief has been published');
+        if (device.id !== 'legacy') store.touchDevice(device.id, currentTime.toISOString());
         const etag = quotedEtag(latest.etag);
         const headers = {
           ...cors,
@@ -240,6 +415,10 @@ function createRelayServer(config, dependencies = {}) {
           'Cache-Control': 'private, no-cache',
           'X-Brief-Revision': String(latest.revision),
           'X-Brief-Received-At': latest.receivedAt,
+          'X-Brief-Stale-After': String(Math.ceil(clientStaleAfterMs / 1000)),
+          'X-Device-Id': device.id,
+          ...(device.expiresAt ? { 'X-Device-Expires-At': device.expiresAt } : {}),
+          'X-Relay-Time': currentTime.toISOString(),
         };
         if (request.headers['if-none-match'] === etag) {
           sendEmpty(response, 304, headers);
@@ -318,4 +497,12 @@ if (require.main === module) {
   process.once('SIGTERM', shutdown);
 }
 
-module.exports = { HttpError, createRelayServer, loadServerConfig, validateServerConfig };
+module.exports = {
+  DEVICE_TOKEN_PATTERN,
+  HttpError,
+  cleanDeviceName,
+  createRelayServer,
+  deviceTokenHash,
+  loadServerConfig,
+  validateServerConfig,
+};

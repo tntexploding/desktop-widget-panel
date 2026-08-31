@@ -35,8 +35,8 @@ function BriefRelayConfigEditor({ value, onChange }: {
           onChange={(endpoint) => update('endpoint', endpoint)}
         />
         <ConfigTextField
-          label="写入令牌"
-          hint={value.writeTokenConfigured ? '当前已有令牌；留空会保持原值。输入新值可轮换。' : '至少 32 个字符；只供 Windows 发布端使用。'}
+          label="管理 / 写入令牌"
+          hint={value.writeTokenConfigured ? '当前已有令牌；留空会保持原值。输入新值可轮换。' : '至少 32 个字符；供 Windows 发布简报和管理设备使用。'}
           value={value.writeToken}
           placeholder={value.writeTokenConfigured ? '已配置（留空保持）' : '粘贴 BRIEF_RELAY_WRITE_TOKEN'}
           type="password"

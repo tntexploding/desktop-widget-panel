@@ -1,0 +1,449 @@
+.assistant-device-dialog {
+  width: min(980px, calc(100vw - 48px));
+  overflow-x: hidden;
+}
+
+.assistant-device-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 24px 28px 20px;
+  border-bottom: 1px solid rgba(91, 181, 218, 0.2);
+  background: #091b28;
+}
+
+.assistant-device-header > div > span,
+.assistant-device-section-heading > span,
+.assistant-device-credential-heading span {
+  color: #59b9dd;
+  font: 700 10px Consolas, "Microsoft YaHei", monospace;
+  letter-spacing: 0.16em;
+}
+
+.assistant-device-header h2 {
+  margin: 7px 0 0;
+  color: #eff9fd;
+  font-size: 24px;
+  font-weight: 650;
+}
+
+.assistant-device-header p {
+  margin: 7px 0 0;
+  color: #86a9ba;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.assistant-device-close {
+  width: 40px;
+  height: 40px;
+  flex: 0 0 auto;
+  border: 1px solid rgba(105, 195, 229, 0.32);
+  background: #0b2231;
+  color: #8ccde5;
+  font-size: 24px;
+  cursor: pointer;
+}
+
+.assistant-device-body {
+  display: grid;
+  gap: 16px;
+  padding: 20px 28px 28px;
+  background-color: #071520;
+  background-image:
+    linear-gradient(rgba(70, 164, 198, 0.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(70, 164, 198, 0.035) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+.assistant-device-status-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  min-height: 40px;
+  padding: 6px 8px 6px 12px;
+  border-left: 3px solid #52badd;
+  background: #0a202d;
+  color: #759aac;
+  font-size: 11px;
+}
+
+.assistant-device-status-strip span:first-child {
+  margin-right: auto;
+  color: #9bc6d7;
+  font-weight: 650;
+}
+
+.assistant-device-status-strip .state-ready {
+  color: #77c49f;
+}
+
+.assistant-device-status-strip .state-offline,
+.assistant-device-status-strip .state-error,
+.assistant-device-status-strip .state-unconfigured,
+.assistant-device-status-strip .state-disabled {
+  color: #d0a06e;
+}
+
+.assistant-device-status-strip strong {
+  color: #cfe7f0;
+}
+
+.assistant-device-status-strip button,
+.assistant-device-register button,
+.assistant-device-row-actions button,
+.assistant-device-credential-actions button {
+  min-height: 40px;
+  padding: 8px 13px;
+  border: 1px solid rgba(88, 183, 219, 0.32);
+  background: #0a2636;
+  color: #91cada;
+  font: inherit;
+  cursor: pointer;
+}
+
+.assistant-device-status-strip button:hover,
+.assistant-device-register button:hover,
+.assistant-device-row-actions button:hover,
+.assistant-device-credential-actions button:hover {
+  border-color: #6bc7e8;
+  color: #d5f1f8;
+}
+
+.assistant-device-status-strip button:disabled,
+.assistant-device-register button:disabled,
+.assistant-device-row-actions button:disabled,
+.assistant-device-credential-actions button:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+.assistant-device-close:focus-visible,
+.assistant-device-status-strip button:focus-visible,
+.assistant-device-register input:focus-visible,
+.assistant-device-register select:focus-visible,
+.assistant-device-register button:focus-visible,
+.assistant-device-row-actions button:focus-visible,
+.assistant-device-credential textarea:focus-visible,
+.assistant-device-credential-actions button:focus-visible {
+  outline: 2px solid #8ed5f4;
+  outline-offset: 2px;
+}
+
+.assistant-device-message {
+  padding: 10px 12px;
+  border-left: 3px solid #62b88f;
+  background: rgba(38, 103, 77, 0.24);
+  color: #9bd3b6;
+  font-size: 12px;
+}
+
+.assistant-device-message.is-error {
+  border-left-color: #d77d65;
+  background: rgba(99, 42, 33, 0.28);
+  color: #e2a08e;
+}
+
+.assistant-device-stage {
+  display: grid;
+  grid-template-columns: minmax(230px, 0.72fr) minmax(0, 1.7fr);
+  align-items: start;
+  gap: 18px;
+}
+
+.assistant-device-register,
+.assistant-device-list-section,
+.assistant-device-credential {
+  border-top: 1px solid rgba(83, 177, 212, 0.3);
+  background: rgba(7, 28, 40, 0.94);
+}
+
+.assistant-device-register {
+  display: grid;
+  gap: 8px;
+  padding: 18px;
+}
+
+.assistant-device-section-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.assistant-device-section-heading h3,
+.assistant-device-credential h3 {
+  margin: 0;
+  color: #e3f2f7;
+  font-size: 16px;
+  font-weight: 650;
+}
+
+.assistant-device-register p,
+.assistant-device-register small,
+.assistant-device-credential > p {
+  margin: 2px 0 5px;
+  color: #7899a8;
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.assistant-device-register label,
+.assistant-device-credential label {
+  margin-top: 4px;
+  color: #8fb3c1;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.assistant-device-register input,
+.assistant-device-register select,
+.assistant-device-credential textarea {
+  width: 100%;
+  min-height: 40px;
+  padding: 9px 10px;
+  border: 1px solid rgba(89, 174, 207, 0.32);
+  border-radius: 0;
+  background: #06131c;
+  color: #d8edf4;
+  font: 12px "Segoe UI", "Microsoft YaHei", sans-serif;
+}
+
+.assistant-device-register .is-primary,
+.assistant-device-credential-actions .is-primary {
+  border-color: #51b8db;
+  background: #0c526b;
+  color: #e5f8fd;
+}
+
+.assistant-device-list-section {
+  min-width: 0;
+  padding: 18px;
+}
+
+.assistant-device-list {
+  display: grid;
+  gap: 8px;
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.assistant-device-list > li {
+  display: grid;
+  grid-template-columns: minmax(140px, 0.8fr) minmax(210px, 1.25fr) auto;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 11px 12px;
+  border-left: 3px solid #62b88f;
+  background: #0a202d;
+}
+
+.assistant-device-list > li.status-expired {
+  border-left-color: #ce955d;
+}
+
+.assistant-device-list > li.status-revoked {
+  border-left-color: #bb6b5b;
+  opacity: 0.78;
+}
+
+.assistant-device-identity {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 3px 8px;
+  min-width: 0;
+}
+
+.assistant-device-identity strong {
+  overflow: hidden;
+  color: #d7eaf1;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.assistant-device-identity code {
+  grid-column: 2;
+  color: #6b91a2;
+  font-size: 9px;
+}
+
+.assistant-device-state {
+  grid-row: 1 / 3;
+  padding-right: 8px;
+  border-right: 1px solid rgba(91, 170, 200, 0.22);
+  color: #79c59f;
+  font-size: 10px;
+}
+
+.status-expired .assistant-device-state {
+  color: #d5a16b;
+}
+
+.status-revoked .assistant-device-state {
+  color: #d08574;
+}
+
+.assistant-device-list dl,
+.assistant-device-credential dl {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+}
+
+.assistant-device-list dl > div,
+.assistant-device-credential dl > div {
+  display: grid;
+  grid-template-columns: 58px minmax(0, 1fr);
+  gap: 8px;
+}
+
+.assistant-device-list dt,
+.assistant-device-credential dt {
+  color: #6b91a2;
+  font-size: 10px;
+}
+
+.assistant-device-list dd,
+.assistant-device-credential dd {
+  overflow: hidden;
+  margin: 0;
+  color: #8aafbd;
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.assistant-device-row-actions,
+.assistant-device-credential-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.assistant-device-row-actions button {
+  min-height: 36px;
+  padding: 7px 10px;
+  font-size: 10px;
+}
+
+.assistant-device-row-actions .is-danger-confirm {
+  border-color: #d47c68;
+  background: #642f2a;
+  color: #ffd4ca;
+}
+
+.assistant-device-empty {
+  display: grid;
+  min-height: 130px;
+  place-content: center;
+  gap: 6px;
+  color: #63899a;
+  font-size: 12px;
+  text-align: center;
+}
+
+.assistant-device-empty strong {
+  color: #a5c6d2;
+}
+
+.assistant-device-credential {
+  display: grid;
+  gap: 10px;
+  padding: 18px;
+  border-top-color: #d5a25f;
+}
+
+.assistant-device-credential-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+}
+
+.assistant-device-credential-heading strong {
+  padding: 4px 7px;
+  border: 1px solid rgba(215, 164, 93, 0.45);
+  color: #e3b677;
+  font-size: 10px;
+}
+
+.assistant-device-credential textarea {
+  min-height: 68px;
+  resize: vertical;
+  font-family: Consolas, monospace;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 820px) {
+  .assistant-device-stage {
+    grid-template-columns: 1fr;
+  }
+
+  .assistant-device-list > li {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .assistant-device-list dl {
+    grid-column: 1;
+  }
+
+  .assistant-device-row-actions {
+    grid-column: 2;
+    grid-row: 1 / 3;
+    max-width: 150px;
+  }
+}
+
+@media (max-width: 620px) {
+  .assistant-device-dialog {
+    width: calc(100vw - 16px);
+  }
+
+  .assistant-device-header,
+  .assistant-device-body {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+
+  .assistant-device-header h2 {
+    font-size: 20px;
+  }
+
+  .assistant-device-status-strip span:first-child {
+    flex: 0 0 100%;
+  }
+
+  .assistant-device-list > li {
+    grid-template-columns: 1fr;
+  }
+
+  .assistant-device-list dl,
+  .assistant-device-row-actions {
+    grid-column: auto;
+    grid-row: auto;
+    max-width: none;
+  }
+
+  .assistant-device-row-actions {
+    justify-content: flex-start;
+  }
+
+  .assistant-device-credential-heading {
+    flex-direction: column;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .assistant-device-dialog *,
+  .assistant-device-dialog *::before,
+  .assistant-device-dialog *::after {
+    scroll-behavior: auto !important;
+  }
+}

@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { ASSISTANT_GLOBAL_SHORTCUT_OPTIONS } from '../../../shared/types';
 import type { AssistantControlSnapshot, UpdateAssistantControlSettingsRequest } from '../../../shared/types';
 
 interface AssistantControlSettingsProps {
@@ -29,7 +30,7 @@ function SettingToggle({
 }
 
 function AssistantControlSettings({ snapshot, busy, onUpdate }: AssistantControlSettingsProps) {
-  const { reminders, quickActions } = snapshot.settings;
+  const { reminders, quickActions, globalShortcut } = snapshot.settings;
   const [codexTarget, setCodexTarget] = useState(quickActions.codexTarget);
   const [entertainmentUrl, setEntertainmentUrl] = useState(quickActions.entertainmentUrl);
   const [quietStart, setQuietStart] = useState(reminders.quietHoursStart);
@@ -60,7 +61,7 @@ function AssistantControlSettings({ snapshot, busy, onUpdate }: AssistantControl
   return (
     <details className="assistant-settings">
       <summary>
-        <span><strong>提醒与入口设置</strong><small>静默时段、提前量和个人启动目标</small></span>
+        <span><strong>提醒与入口设置</strong><small>静默时段、全局入口和个人启动目标</small></span>
         <span aria-hidden="true">⌄</span>
       </summary>
       <div className="assistant-settings-grid">
@@ -135,6 +136,28 @@ function AssistantControlSettings({ snapshot, busy, onUpdate }: AssistantControl
               {[5, 10, 15, 30, 60, 120].map((value) => <option key={value} value={value}>{value} 分钟</option>)}
             </select>
           </label>
+        </section>
+
+        <section className="assistant-shortcut-settings" aria-labelledby="assistant-shortcut-settings-title">
+          <h4 id="assistant-shortcut-settings-title">全局快速入口</h4>
+          <SettingToggle
+            label="启用助手快捷键"
+            description="在其他应用中也能唤起面板并聚焦快速记录"
+            checked={globalShortcut.enabled}
+            disabled={busy}
+            onChange={(checked) => void onUpdate({ globalShortcut: { enabled: checked } })}
+          />
+          <label className="assistant-setting-field">
+            <span>快捷键组合</span>
+            <select
+              value={globalShortcut.accelerator}
+              disabled={busy || !globalShortcut.enabled}
+              onChange={(event) => void onUpdate({ globalShortcut: { accelerator: event.target.value as typeof globalShortcut.accelerator } })}
+            >
+              {ASSISTANT_GLOBAL_SHORTCUT_OPTIONS.map((value) => <option key={value} value={value}>{value}</option>)}
+            </select>
+          </label>
+          <p>若组合被其他程序占用，当前设置会保留，并在状态区明确提示注册失败。</p>
         </section>
 
         <section className="assistant-target-settings" aria-labelledby="assistant-target-settings-title">

@@ -1,6 +1,6 @@
 {
   "name": "desktop-console-brief-relay",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "Authenticated display-safe brief relay for DesktopConsole",
   "engines": {

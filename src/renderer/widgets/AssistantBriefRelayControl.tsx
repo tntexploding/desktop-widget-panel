@@ -24,7 +24,13 @@ function endpointLabel(endpoint?: string): string {
   }
 }
 
-function AssistantBriefRelayControl({ options }: { options: AssistantBriefSnapshotOptions }) {
+function AssistantBriefRelayControl({
+  options,
+  onManageDevices,
+}: {
+  options: AssistantBriefSnapshotOptions;
+  onManageDevices: () => void;
+}) {
   const [status, setStatus] = useState<AssistantBriefRelayStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const [localError, setLocalError] = useState('');
@@ -90,6 +96,7 @@ function AssistantBriefRelayControl({ options }: { options: AssistantBriefSnapsh
       </div>
       <small title={status?.endpoint || ''}>{endpointLabel(status?.endpoint)}</small>
       {error && <em role="alert" title={error}>{error}</em>}
+      <button type="button" title="注册、重签或吊销设备读取凭据" onClick={onManageDevices}>设备</button>
       <button
         type="button"
         disabled={unavailable || busy || state === 'publishing'}

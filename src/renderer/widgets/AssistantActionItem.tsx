@@ -26,9 +26,10 @@ function dateLabel(value: string, canBeOverdue: boolean): { text: string; overdu
   };
 }
 
-function AssistantActionItem({ action, busy, onComplete, onRestore, onPlanTomorrow, onAddToCalendar, onOpen }: {
+function AssistantActionItem({ action, busy, focused, onComplete, onRestore, onPlanTomorrow, onAddToCalendar, onOpen }: {
   action: AssistantAction;
   busy: boolean;
+  focused: boolean;
   onComplete: (action: AssistantAction) => void;
   onRestore: (action: AssistantAction) => void;
   onPlanTomorrow: (action: AssistantAction) => void;
@@ -37,7 +38,12 @@ function AssistantActionItem({ action, busy, onComplete, onRestore, onPlanTomorr
 }) {
   const due = action.dueAt ? dateLabel(action.dueAt, action.status === 'open') : null;
   return (
-    <article role="listitem" className={`assistant-action-item priority-${action.priority}${action.status === 'done' ? ' is-done' : ''}`}>
+    <article
+      role="listitem"
+      className={`assistant-action-item priority-${action.priority}${action.status === 'done' ? ' is-done' : ''}${focused ? ' is-assistant-focused' : ''}`}
+      data-assistant-action-id={action.id}
+      tabIndex={-1}
+    >
       <div className="assistant-action-item-copy">
         <header>
           <span className="assistant-action-priority">{PRIORITY_LABELS[action.priority]}</span>

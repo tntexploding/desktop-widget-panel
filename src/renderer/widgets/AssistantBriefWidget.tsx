@@ -8,6 +8,7 @@ import type {
 import AssistantBriefFocusPanel from './AssistantBriefFocusPanel';
 import AssistantBriefSections from './AssistantBriefSections';
 import AssistantBriefRelayControl from './AssistantBriefRelayControl';
+import AssistantDeviceManager from './AssistantDeviceManager';
 import './AssistantBriefWidget.css';
 
 interface AssistantBriefWidgetSettings extends WidgetSettings {
@@ -37,6 +38,7 @@ function AssistantBriefWidget({ settings, onSettingsChange }: {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [nowMs, setNowMs] = useState(Date.now());
+  const [deviceManagerVisible, setDeviceManagerVisible] = useState(false);
   const requestSequence = useRef(0);
 
   const load = useCallback(async (manual = false) => {
@@ -119,7 +121,9 @@ function AssistantBriefWidget({ settings, onSettingsChange }: {
         </div>
       </header>
 
-      <AssistantBriefRelayControl options={options} />
+      <AssistantBriefRelayControl options={options} onManageDevices={() => setDeviceManagerVisible(true)} />
+
+      {deviceManagerVisible && <AssistantDeviceManager onClose={() => setDeviceManagerVisible(false)} />}
 
       {(error || notice) && <div className={`assistant-brief-notice${error ? ' is-error' : ''}`} role={error ? 'alert' : 'status'}>{error || notice}</div>}
 

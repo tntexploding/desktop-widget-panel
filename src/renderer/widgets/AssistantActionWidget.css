@@ -188,6 +188,17 @@
   background: var(--action-surface);
 }
 
+.assistant-action-item:focus {
+  outline: none;
+}
+
+.assistant-action-item.is-assistant-focused,
+.assistant-action-item:focus-visible {
+  border-left-color: #18d1ff;
+  background: rgba(24, 209, 255, 0.1);
+  box-shadow: inset 0 0 0 1px rgba(24, 209, 255, 0.34);
+}
+
 .assistant-action-item.priority-high {
   border-left-color: #d78b6a;
 }
@@ -406,5 +417,41 @@
 
   .assistant-action-item-controls {
     display: flex;
+  }
+}
+
+@media (max-width: 640px), (orientation: portrait) {
+  .assistant-action-overview {
+    flex-wrap: wrap;
+  }
+
+  .assistant-action-overview nav {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .assistant-action-overview nav button {
+    flex: 1;
+    min-height: 32px;
+  }
+
+  .assistant-action-capture-row {
+    flex-wrap: wrap;
+  }
+
+  .assistant-action-title-field {
+    flex-basis: 100%;
+  }
+
+  .assistant-action-options {
+    grid-template-columns: 1fr;
+  }
+
+  .assistant-action-target-field {
+    grid-column: auto;
+  }
+
+  .assistant-action-item {
+    align-items: start;
   }
 }

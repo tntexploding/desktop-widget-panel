@@ -30,3 +30,15 @@ export function normalizeBriefRelayBaseUrl(value: unknown): string | null {
 export function briefRelayPublishUrl(baseUrl: string): string {
   return `${baseUrl}/api/v1/brief`;
 }
+
+export function briefRelayDevicesUrl(baseUrl: string): string {
+  return `${baseUrl}/api/v1/devices`;
+}
+
+export function briefRelayDeviceCredentialUrl(baseUrl: string, deviceId: string): string {
+  return `${briefRelayDevicesUrl(baseUrl)}/${encodeURIComponent(deviceId)}/credential`;
+}
+
+export function briefRelayDeviceRevokeUrl(baseUrl: string, deviceId: string): string {
+  return `${briefRelayDevicesUrl(baseUrl)}/${encodeURIComponent(deviceId)}/revoke`;
+}

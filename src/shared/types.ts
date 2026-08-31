@@ -15,6 +15,7 @@ export interface ElectronAPI {
   updateAssistantControlSettings: (patch: UpdateAssistantControlSettingsRequest) => Promise<AssistantControlSnapshot>;
   snoozeAssistantReminder: (request: AssistantReminderSnoozeRequest) => Promise<AssistantReminderMutationResult>;
   dismissAssistantReminder: (reminderId: string) => Promise<AssistantReminderMutationResult>;
+  executeAssistantReminderAction: (request: AssistantReminderActionRequest) => Promise<AssistantReminderActionResult>;
   executeAssistantQuickAction: (action: AssistantQuickActionKey) => Promise<AssistantQuickActionResult>;
   onAssistantControlSnapshot: (callback: (data: AssistantControlSnapshot) => void) => () => void;
   onOpenAssistantCenter: (callback: (data: AssistantCenterOpenRequest) => void) => () => void;
@@ -78,6 +79,7 @@ export interface ElectronAPI {
   getAssistantActionSnapshot: (options?: AssistantActionSnapshotOptions) => Promise<AssistantActionSnapshot>;
   createAssistantAction: (request: CreateAssistantActionRequest) => Promise<AssistantActionMutationResult>;
   updateAssistantAction: (request: UpdateAssistantActionRequest) => Promise<AssistantActionMutationResult>;
+  openAssistantActionTarget: (actionId: string) => Promise<AssistantActionTargetOpenResult>;
   onAssistantActionSnapshot: (callback: (data: AssistantActionSnapshot) => void) => () => void;
   // 个人助理：今日简报与设备只读投影
   getAssistantBriefSnapshot: (options?: AssistantBriefSnapshotOptions) => Promise<AssistantBriefSnapshot>;
@@ -85,6 +87,12 @@ export interface ElectronAPI {
   getAssistantBriefRelayStatus: () => Promise<AssistantBriefRelayStatus>;
   publishAssistantBriefSnapshot: (options?: AssistantBriefSnapshotOptions) => Promise<AssistantBriefPublishResult>;
   onAssistantBriefRelayStatus: (callback: (data: AssistantBriefRelayStatus) => void) => () => void;
+  getAssistantDeviceRegistry: () => Promise<AssistantDeviceRegistrySnapshot>;
+  registerAssistantDevice: (request: RegisterAssistantDeviceRequest) => Promise<AssistantDeviceMutationResult>;
+  reissueAssistantDeviceCredential: (request: ReissueAssistantDeviceCredentialRequest) => Promise<AssistantDeviceMutationResult>;
+  revokeAssistantDevice: (deviceId: string) => Promise<AssistantDeviceMutationResult>;
+  copyAssistantDeviceCredential: (token: string) => Promise<{ success: boolean; error?: string }>;
+  onAssistantDeviceRegistry: (callback: (data: AssistantDeviceRegistrySnapshot) => void) => () => void;
   // QQ 本地运行时
   getQQRuntimeStatus: () => Promise<QQRuntimeStatus>;
   switchQQRuntime: (data: { target: 'personal' | 'bot'; force?: boolean }) => Promise<QQRuntimeSwitchResult>;
@@ -216,15 +224,31 @@ export interface AssistantQuickActionSettings {
   entertainmentUrl: string;
 }
 
+export const ASSISTANT_GLOBAL_SHORTCUT_OPTIONS = [
+  'Ctrl+Shift+Space',
+  'Ctrl+Alt+Space',
+  'Ctrl+Shift+A',
+  'Alt+Shift+A',
+] as const;
+
+export type AssistantGlobalShortcutAccelerator = typeof ASSISTANT_GLOBAL_SHORTCUT_OPTIONS[number];
+
+export interface AssistantGlobalShortcutSettings {
+  enabled: boolean;
+  accelerator: AssistantGlobalShortcutAccelerator;
+}
+
 export interface AssistantControlSettings {
   schemaVersion: 1;
   reminders: AssistantReminderSettings;
   quickActions: AssistantQuickActionSettings;
+  globalShortcut: AssistantGlobalShortcutSettings;
 }
 
 export interface UpdateAssistantControlSettingsRequest {
   reminders?: Partial<AssistantReminderSettings>;
   quickActions?: Partial<AssistantQuickActionSettings>;
+  globalShortcut?: Partial<AssistantGlobalShortcutSettings>;
 }
 
 export type AssistantReminderSource = 'agenda' | 'action';
@@ -242,8 +266,29 @@ export interface AssistantReminderItem {
   status: AssistantReminderStatus;
   location?: string;
   priority?: AssistantActionPriority;
+  canComplete: boolean;
+  canOpenTarget: boolean;
   snoozedUntil?: string;
   deliveredAt?: string;
+}
+
+export type AssistantExecutionOperation =
+  | 'complete-action'
+  | 'open-action-target'
+  | 'show-source'
+  | 'open-codex'
+  | 'open-entertainment';
+
+export type AssistantExecutionStatus = 'success' | 'failed';
+
+export interface AssistantExecutionRecord {
+  id: string;
+  operation: AssistantExecutionOperation;
+  status: AssistantExecutionStatus;
+  source?: AssistantReminderSource;
+  sourceId?: string;
+  occurredAt: string;
+  failureCode?: string;
 }
 
 export interface AssistantQuickActionStatus {
@@ -269,6 +314,9 @@ export interface AssistantControlSnapshot {
     codex: AssistantQuickActionStatus;
     entertainment: AssistantQuickActionStatus;
   };
+  executions: {
+    recent: AssistantExecutionRecord[];
+  };
   warnings: string[];
 }
 
@@ -283,6 +331,25 @@ export interface AssistantReminderMutationResult {
   snapshot: AssistantControlSnapshot;
 }
 
+export type AssistantReminderAction = 'complete' | 'open-target' | 'show-source';
+
+export interface AssistantReminderActionRequest {
+  reminderId: string;
+  action: AssistantReminderAction;
+}
+
+export interface AssistantSourceNavigation {
+  widgetType: 'agenda' | 'assistantActions';
+  sourceId: string;
+}
+
+export interface AssistantReminderActionResult {
+  success: boolean;
+  error?: string;
+  snapshot: AssistantControlSnapshot;
+  navigation?: AssistantSourceNavigation;
+}
+
 export type AssistantQuickActionKey = 'codex' | 'entertainment';
 
 export interface AssistantQuickActionResult {
@@ -292,6 +359,7 @@ export interface AssistantQuickActionResult {
 
 export interface AssistantCenterOpenRequest {
   focus?: 'capture' | 'reminders' | 'overview';
+  reminderId?: string;
 }
 
 export type AssistantActionStatus = 'open' | 'done' | 'dismissed';
@@ -365,6 +433,11 @@ export interface AssistantActionMutationResult {
   action: AssistantAction;
   snapshot: AssistantActionSnapshot;
   created?: boolean;
+}
+
+export interface AssistantActionTargetOpenResult {
+  success: boolean;
+  error?: string;
 }
 
 export type AssistantBriefProfile = 'desktop' | 'compact';
@@ -497,6 +570,53 @@ export interface AssistantBriefPublishResult {
   success: boolean;
   error?: string;
   status: AssistantBriefRelayStatus;
+}
+
+export type AssistantDeviceStatus = 'active' | 'expired' | 'revoked';
+export type AssistantDeviceRegistryState = 'disabled' | 'unconfigured' | 'ready' | 'offline' | 'error';
+
+export interface AssistantDeviceInfo {
+  id: string;
+  name: string;
+  status: AssistantDeviceStatus;
+  createdAt: string;
+  updatedAt: string;
+  expiresAt: string;
+  revokedAt?: string;
+  lastSeenAt?: string;
+}
+
+export interface AssistantDeviceRegistrySnapshot {
+  enabled: boolean;
+  configured: boolean;
+  state: AssistantDeviceRegistryState;
+  endpoint?: string;
+  fetchedAt?: string;
+  devices: AssistantDeviceInfo[];
+  error?: string;
+}
+
+export interface RegisterAssistantDeviceRequest {
+  name: string;
+  expiresInDays: number;
+}
+
+export interface ReissueAssistantDeviceCredentialRequest {
+  deviceId: string;
+  expiresInDays: number;
+}
+
+export interface AssistantDeviceCredential {
+  deviceId: string;
+  token: string;
+  expiresAt: string;
+}
+
+export interface AssistantDeviceMutationResult {
+  success: boolean;
+  error?: string;
+  snapshot: AssistantDeviceRegistrySnapshot;
+  credential?: AssistantDeviceCredential;
 }
 
 export type QQRuntimeMode = 'personal' | 'bot' | 'stopped' | 'mixed' | 'transitioning' | 'error' | 'unconfigured';

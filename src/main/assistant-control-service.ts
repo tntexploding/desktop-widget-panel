@@ -1,4 +1,4 @@
-import { createHash } from 'crypto';
+import { createHash, randomUUID } from 'crypto';
 import { EventEmitter } from 'events';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -9,16 +9,23 @@ import type {
   AssistantActionSnapshot,
   AssistantControlSettings,
   AssistantControlSnapshot,
+  AssistantExecutionOperation,
+  AssistantExecutionRecord,
+  AssistantExecutionStatus,
   AssistantQuickActionStatus,
   AssistantReminderItem,
   AssistantReminderSettings,
   UpdateAssistantControlSettingsRequest,
 } from '../shared/types';
 import { isRecord, isSafeIdentifier, jsonByteLengthWithin, normalizeHttpUrl } from './security-policy';
+import { ASSISTANT_GLOBAL_SHORTCUT_OPTIONS } from '../shared/types';
+import { isAssistantExecutionTargetAllowed } from './assistant-execution-service';
 
 const MAX_STATE_BYTES = 2 * 1024 * 1024;
 const MAX_RECORDS = 2_000;
+const MAX_EXECUTION_RECORDS = 240;
 const RECORD_RETENTION_MS = 45 * 24 * 60 * 60 * 1000;
+const EXECUTION_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 const REFRESH_INTERVAL_MS = 30_000;
 const TIME_PATTERN = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 
@@ -39,6 +46,10 @@ export const DEFAULT_ASSISTANT_CONTROL_SETTINGS: AssistantControlSettings = {
     codexTarget: '',
     entertainmentUrl: 'https://www.bilibili.com/',
   },
+  globalShortcut: {
+    enabled: true,
+    accelerator: ASSISTANT_GLOBAL_SHORTCUT_OPTIONS[0],
+  },
 };
 
 interface ReminderRecord {
@@ -55,6 +66,7 @@ interface PersistedAssistantControlState {
   schemaVersion: 1;
   settings: AssistantControlSettings;
   records: ReminderRecord[];
+  executions?: AssistantExecutionRecord[];
 }
 
 interface AssistantControlDependencies {
@@ -62,6 +74,7 @@ interface AssistantControlDependencies {
   getAgendaSnapshot: (now: Date, upcomingCount: number) => Promise<AgendaSnapshot>;
   getActionSnapshot: (now: Date) => AssistantActionSnapshot;
   codexSearchRoots?: string[];
+  getRuntimeWarnings?: () => string[];
 }
 
 interface CandidateSeed {
@@ -74,6 +87,8 @@ interface CandidateSeed {
   expiresAt: string;
   location?: string;
   priority?: AssistantAction['priority'];
+  canComplete: boolean;
+  canOpenTarget: boolean;
 }
 
 export interface AssistantReminderNotification {
@@ -87,6 +102,7 @@ function cloneSettings(settings: AssistantControlSettings): AssistantControlSett
     schemaVersion: 1,
     reminders: { ...settings.reminders },
     quickActions: { ...settings.quickActions },
+    globalShortcut: { ...settings.globalShortcut },
   };
 }
 
@@ -103,6 +119,7 @@ export function normalizeAssistantControlSettings(value: unknown): AssistantCont
   const source = isRecord(value) ? value : {};
   const reminders = isRecord(source.reminders) ? source.reminders : {};
   const quickActions = isRecord(source.quickActions) ? source.quickActions : {};
+  const globalShortcut = isRecord(source.globalShortcut) ? source.globalShortcut : {};
   const booleanValue = (key: keyof AssistantReminderSettings, fallback: boolean): boolean => (
     typeof reminders[key] === 'boolean' ? reminders[key] as boolean : fallback
   );
@@ -115,6 +132,9 @@ export function normalizeAssistantControlSettings(value: unknown): AssistantCont
   const codexTarget = boundedText(quickActions.codexTarget, 4096);
   const entertainmentUrl = normalizeHttpUrl(quickActions.entertainmentUrl, { httpsOnlyForRemote: true })
     || DEFAULT_ASSISTANT_CONTROL_SETTINGS.quickActions.entertainmentUrl;
+  const shortcutAccelerator = ASSISTANT_GLOBAL_SHORTCUT_OPTIONS.find(
+    (option) => option === globalShortcut.accelerator,
+  ) || DEFAULT_ASSISTANT_CONTROL_SETTINGS.globalShortcut.accelerator;
   return {
     schemaVersion: 1,
     reminders: {
@@ -131,6 +151,12 @@ export function normalizeAssistantControlSettings(value: unknown): AssistantCont
     quickActions: {
       codexTarget,
       entertainmentUrl,
+    },
+    globalShortcut: {
+      enabled: typeof globalShortcut.enabled === 'boolean'
+        ? globalShortcut.enabled
+        : DEFAULT_ASSISTANT_CONTROL_SETTINGS.globalShortcut.enabled,
+      accelerator: shortcutAccelerator,
     },
   };
 }
@@ -173,6 +199,35 @@ function normalizeRecord(value: unknown): ReminderRecord | null {
   };
 }
 
+const EXECUTION_OPERATIONS = new Set<AssistantExecutionOperation>([
+  'complete-action',
+  'open-action-target',
+  'show-source',
+  'open-codex',
+  'open-entertainment',
+]);
+
+function normalizeExecutionRecord(value: unknown): AssistantExecutionRecord | null {
+  if (!isRecord(value)
+    || !isSafeIdentifier(value.id, 96)
+    || !EXECUTION_OPERATIONS.has(value.operation as AssistantExecutionOperation)
+    || (value.status !== 'success' && value.status !== 'failed')) return null;
+  const occurredAt = validIso(value.occurredAt);
+  if (!occurredAt) return null;
+  const source = value.source === 'agenda' || value.source === 'action' ? value.source : undefined;
+  const sourceId = isSafeIdentifier(value.sourceId, 256) ? value.sourceId : undefined;
+  const failureCode = isSafeIdentifier(value.failureCode, 64) ? value.failureCode : undefined;
+  return {
+    id: value.id,
+    operation: value.operation as AssistantExecutionOperation,
+    status: value.status as AssistantExecutionStatus,
+    source,
+    sourceId,
+    occurredAt,
+    failureCode: value.status === 'failed' ? failureCode : undefined,
+  };
+}
+
 function reminderId(source: 'agenda' | 'action', sourceId: string, dueAt: string, leadMinutes: number): string {
   const digest = createHash('sha256').update(`${source}|${sourceId}|${dueAt}|${leadMinutes}`).digest('hex').slice(0, 32);
   return `reminder-${digest}`;
@@ -207,6 +262,8 @@ function agendaSeed(item: AgendaItem, leadMinutes: number): CandidateSeed | null
     remindAt: new Date(start.getTime() - (leadMinutes * 60_000)).toISOString(),
     expiresAt: end.toISOString(),
     location: item.location?.slice(0, 240),
+    canComplete: false,
+    canOpenTarget: false,
   };
 }
 
@@ -224,6 +281,8 @@ function actionSeed(action: AssistantAction, leadMinutes: number): CandidateSeed
     remindAt: new Date(due.getTime() - (leadMinutes * 60_000)).toISOString(),
     expiresAt: new Date(due.getTime() + (7 * 24 * 60 * 60_000)).toISOString(),
     priority: action.priority,
+    canComplete: true,
+    canOpenTarget: isAssistantExecutionTargetAllowed(action.target),
   };
 }
 
@@ -273,6 +332,7 @@ export class AssistantControlService extends EventEmitter {
   private readonly statePath: string;
   private settings: AssistantControlSettings = cloneSettings(DEFAULT_ASSISTANT_CONTROL_SETTINGS);
   private records = new Map<string, ReminderRecord>();
+  private executions: AssistantExecutionRecord[] = [];
   private persistenceWarning = '';
   private refreshTimer: NodeJS.Timeout | null = null;
   private refreshPromise: Promise<AssistantControlSnapshot> | null = null;
@@ -296,7 +356,22 @@ export class AssistantControlService extends EventEmitter {
         const record = normalizeRecord(value);
         if (record && !this.records.has(record.id)) this.records.set(record.id, record);
       }
-      if (parsed.records.length > this.records.size) this.persistenceWarning = '已忽略损坏、重复或超出上限的提醒记录';
+      if (Array.isArray(parsed.executions)) {
+        const seenExecutionIds = new Set<string>();
+        this.executions = parsed.executions
+          .map(normalizeExecutionRecord)
+          .filter((record): record is AssistantExecutionRecord => Boolean(record))
+          .filter((record) => {
+            if (seenExecutionIds.has(record.id)) return false;
+            seenExecutionIds.add(record.id);
+            return true;
+          })
+          .slice(0, MAX_EXECUTION_RECORDS);
+      }
+      if (parsed.records.length > this.records.size
+        || (Array.isArray(parsed.executions) && parsed.executions.length > this.executions.length)) {
+        this.persistenceWarning = '已忽略损坏、重复或超出上限的助手记录';
+      }
     } catch (error: any) {
       this.persistenceWarning = `读取提醒设置失败，已使用安全默认值：${error?.message || '未知错误'}`;
     }
@@ -310,12 +385,23 @@ export class AssistantControlService extends EventEmitter {
       .slice(0, MAX_RECORDS);
   }
 
+  private prunedExecutions(now = new Date()): AssistantExecutionRecord[] {
+    const cutoff = now.getTime() - EXECUTION_RETENTION_MS;
+    return this.executions
+      .filter((record) => new Date(record.occurredAt).getTime() >= cutoff)
+      .sort((left, right) => new Date(right.occurredAt).getTime() - new Date(left.occurredAt).getTime())
+      .slice(0, MAX_EXECUTION_RECORDS)
+      .map((record) => ({ ...record }));
+  }
+
   private persist(now = new Date()): void {
     const records = this.prunedRecords(now);
+    const executions = this.prunedExecutions(now);
     const state: PersistedAssistantControlState = {
       schemaVersion: 1,
       settings: cloneSettings(this.settings),
       records,
+      executions,
     };
     if (!jsonByteLengthWithin(state, MAX_STATE_BYTES)) throw new Error('助手控制状态超过 2 MB 限制');
     const directory = path.dirname(this.statePath);
@@ -335,6 +421,7 @@ export class AssistantControlService extends EventEmitter {
         fs.copyFileSync(temporaryPath, this.statePath);
       }
       this.records = new Map(records.map((record) => [record.id, record]));
+      this.executions = executions;
       this.persistenceWarning = '';
     } finally {
       if (fs.existsSync(temporaryPath)) fs.unlinkSync(temporaryPath);
@@ -423,7 +510,15 @@ export class AssistantControlService extends EventEmitter {
           entertainmentConfigured ? '使用个人娱乐入口' : '默认打开 Bilibili 首页',
         ),
       },
-      warnings: [...new Set([this.persistenceWarning, ...warnings, ...agenda.warnings].filter(Boolean))],
+      executions: {
+        recent: this.prunedExecutions(now).slice(0, 8),
+      },
+      warnings: [...new Set([
+        this.persistenceWarning,
+        ...warnings,
+        ...agenda.warnings,
+        ...(this.dependencies.getRuntimeWarnings?.() || []),
+      ].filter(Boolean))],
     };
   }
 
@@ -521,8 +616,10 @@ export class AssistantControlService extends EventEmitter {
     if (!isRecord(patch)) throw new Error('助手设置参数无效');
     if (patch.reminders !== undefined && !isRecord(patch.reminders)) throw new Error('提醒设置格式无效');
     if (patch.quickActions !== undefined && !isRecord(patch.quickActions)) throw new Error('快捷执行设置格式无效');
+    if (patch.globalShortcut !== undefined && !isRecord(patch.globalShortcut)) throw new Error('全局入口设置格式无效');
     const reminderPatch = isRecord(patch.reminders) ? patch.reminders : {};
     const quickActionPatch = isRecord(patch.quickActions) ? patch.quickActions : {};
+    const globalShortcutPatch = isRecord(patch.globalShortcut) ? patch.globalShortcut : {};
     if (Object.prototype.hasOwnProperty.call(reminderPatch, 'quietHoursStart') && !TIME_PATTERN.test(String(reminderPatch.quietHoursStart))) {
       throw new Error('静默开始时间必须为 HH:mm');
     }
@@ -540,10 +637,20 @@ export class AssistantControlService extends EventEmitter {
       && !normalizeHttpUrl(quickActionPatch.entertainmentUrl, { httpsOnlyForRemote: true })) {
       throw new Error('娱乐入口必须是 HTTPS 地址或本机 HTTP 地址');
     }
+    if (Object.prototype.hasOwnProperty.call(globalShortcutPatch, 'accelerator')
+      && (typeof globalShortcutPatch.accelerator !== 'string'
+        || !(ASSISTANT_GLOBAL_SHORTCUT_OPTIONS as readonly string[]).includes(globalShortcutPatch.accelerator))) {
+      throw new Error('全局快捷键不在允许的组合中');
+    }
+    if (Object.prototype.hasOwnProperty.call(globalShortcutPatch, 'enabled')
+      && typeof globalShortcutPatch.enabled !== 'boolean') {
+      throw new Error('全局快捷键启用状态无效');
+    }
     const merged: AssistantControlSettings = {
       schemaVersion: 1,
       reminders: { ...this.settings.reminders, ...reminderPatch },
       quickActions: { ...this.settings.quickActions, ...quickActionPatch },
+      globalShortcut: { ...this.settings.globalShortcut, ...globalShortcutPatch },
     } as AssistantControlSettings;
     const previousSettings = this.settings;
     this.settings = normalizeAssistantControlSettings(merged);
@@ -551,6 +658,45 @@ export class AssistantControlService extends EventEmitter {
       this.persist(now);
     } catch (error) {
       this.settings = previousSettings;
+      throw error;
+    }
+    return this.refresh(now, false);
+  }
+
+  async findReminder(reminderIdValue: unknown, now = new Date()): Promise<AssistantReminderItem | null> {
+    if (!isSafeIdentifier(reminderIdValue, 96)) return null;
+    const snapshot = await this.refresh(now, false);
+    const item = [...snapshot.reminders.pending, ...snapshot.reminders.recent]
+      .find((candidate) => candidate.id === reminderIdValue);
+    return item ? { ...item } : null;
+  }
+
+  async recordExecution(
+    operation: AssistantExecutionOperation,
+    status: AssistantExecutionStatus,
+    context: { source?: 'agenda' | 'action'; sourceId?: string; failureCode?: string } = {},
+    now = new Date(),
+  ): Promise<AssistantControlSnapshot> {
+    if (!EXECUTION_OPERATIONS.has(operation)) throw new Error('助手执行类型无效');
+    if (status !== 'success' && status !== 'failed') throw new Error('助手执行状态无效');
+    const source = context.source === 'agenda' || context.source === 'action' ? context.source : undefined;
+    const sourceId = isSafeIdentifier(context.sourceId, 256) ? context.sourceId : undefined;
+    const failureCode = status === 'failed' && isSafeIdentifier(context.failureCode, 64) ? context.failureCode : undefined;
+    const previousExecutions = this.executions;
+    this.executions = [{
+      id: `execution-${randomUUID()}`,
+      operation,
+      status,
+      source,
+      sourceId,
+      occurredAt: now.toISOString(),
+      failureCode,
+    }, ...this.executions];
+    try {
+      this.persist(now);
+    } catch (error) {
+      this.executions = previousExecutions;
+      this.persistenceWarning = '动作已经执行，但脱敏执行记录保存失败；请检查应用数据目录';
       throw error;
     }
     return this.refresh(now, false);

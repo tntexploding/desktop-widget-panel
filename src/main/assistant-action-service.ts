@@ -227,6 +227,12 @@ export class AssistantActionService extends EventEmitter {
     };
   }
 
+  getActionById(actionId: unknown): AssistantAction | null {
+    if (typeof actionId !== 'string' || !actionId || actionId.length > 128) return null;
+    const action = this.actions.find((candidate) => candidate.id === actionId);
+    return action ? cloneAction(action) : null;
+  }
+
   createAction(request: unknown): AssistantActionMutationResult {
     if (!isRecord(request)) throw new Error('行动创建参数无效');
     const source = request.source === undefined ? 'manual' : request.source;

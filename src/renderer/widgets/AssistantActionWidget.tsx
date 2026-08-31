@@ -1,8 +1,9 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   AssistantAction,
   AssistantActionMutationResult,
   AssistantActionSnapshot,
+  AssistantSourceNavigation,
   CreateAssistantActionRequest,
   UpdateAssistantActionRequest,
 } from '../../shared/types';
@@ -28,6 +29,9 @@ function AssistantActionWidget() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [focusedActionId, setFocusedActionId] = useState('');
+  const rootRef = useRef<HTMLElement>(null);
+  const focusTimerRef = useRef<number | null>(null);
 
   const load = useCallback(async () => {
     if (!window.electronAPI?.getAssistantActionSnapshot) {
@@ -53,6 +57,36 @@ function AssistantActionWidget() {
     });
     return () => unsubscribe?.();
   }, [load]);
+
+  useEffect(() => {
+    const handleSourceFocus = (event: Event) => {
+      const detail = (event as CustomEvent<AssistantSourceNavigation>).detail;
+      if (!detail || detail.widgetType !== 'assistantActions') return;
+      setView('open');
+      setFocusedActionId(detail.sourceId);
+      if (focusTimerRef.current) window.clearTimeout(focusTimerRef.current);
+      focusTimerRef.current = window.setTimeout(() => {
+        setFocusedActionId('');
+        focusTimerRef.current = null;
+      }, 2400);
+    };
+    window.addEventListener('desktop-console:assistant-source-focus', handleSourceFocus);
+    return () => {
+      window.removeEventListener('desktop-console:assistant-source-focus', handleSourceFocus);
+      if (focusTimerRef.current) window.clearTimeout(focusTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!focusedActionId || view !== 'open') return undefined;
+    const frame = window.requestAnimationFrame(() => {
+      const item = [...(rootRef.current?.querySelectorAll<HTMLElement>('[data-assistant-action-id]') || [])]
+        .find((candidate) => candidate.dataset.assistantActionId === focusedActionId);
+      item?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      item?.focus({ preventScroll: true });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [focusedActionId, snapshot, view]);
 
   const create = async (request: CreateAssistantActionRequest): Promise<boolean> => {
     if (!window.electronAPI?.createAssistantAction) return false;
@@ -119,11 +153,11 @@ function AssistantActionWidget() {
   };
 
   const openTarget = async (action: AssistantAction) => {
-    if (!action.target || !window.electronAPI?.launchApp) return;
+    if (!action.target || !window.electronAPI?.openAssistantActionTarget) return;
     setBusyKey(action.id);
     setError('');
     try {
-      const result = await window.electronAPI.launchApp(action.target.value);
+      const result = await window.electronAPI.openAssistantActionTarget(action.id);
       if (!result?.success) throw new Error(result?.error || '无法打开目标');
     } catch (openError: any) {
       setError(openError?.message || '无法打开目标');
@@ -139,7 +173,7 @@ function AssistantActionWidget() {
   }
 
   return (
-    <section className="assistant-action-widget" aria-label="行动收件箱" aria-busy={Boolean(busyKey)}>
+    <section ref={rootRef} className="assistant-action-widget" aria-label="行动收件箱" aria-busy={Boolean(busyKey)}>
       <header className="assistant-action-overview">
         <div><strong>{snapshot?.counts.open || 0}</strong><span>待处理</span></div>
         <div><strong>{snapshot?.counts.scheduled || 0}</strong><span>已安排</span></div>
@@ -165,6 +199,7 @@ function AssistantActionWidget() {
               key={action.id}
               action={action}
               busy={Boolean(busyKey)}
+              focused={focusedActionId === action.id}
               onComplete={(item) => void update({ id: item.id, status: 'done' })}
               onRestore={(item) => void update({ id: item.id, status: 'open' })}
               onPlanTomorrow={(item) => void update({ id: item.id, dueAt: tomorrowMorning() })}

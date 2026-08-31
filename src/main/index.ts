@@ -12,6 +12,8 @@ import { AssistantBriefService } from './assistant-brief-service';
 import { AssistantBriefRelay } from './assistant-brief-relay';
 import { AssistantControlService } from './assistant-control-service';
 import type { AssistantReminderNotification } from './assistant-control-service';
+import { AssistantExecutionService } from './assistant-execution-service';
+import { ASSISTANT_DEVICE_TOKEN_PATTERN, AssistantDeviceService } from './assistant-device-service';
 import { loadPersonalConfig, resolveBriefRelayConfig, savePersonalConfigFile } from './personal-config';
 import type { LoadedPersonalConfig } from './personal-config';
 import { QQRuntimeManager } from './qq-runtime-manager';
@@ -56,6 +58,7 @@ import {
 import type {
   AssistantActionSnapshot,
   AssistantActionSnapshotOptions,
+  AssistantActionTargetOpenResult,
   AssistantCenterOpenRequest,
   AssistantControlSnapshot,
   AssistantBriefExportResult,
@@ -63,6 +66,12 @@ import type {
   AssistantBriefRelayStatus,
   AssistantBriefSnapshotOptions,
   AssistantQuickActionKey,
+  AssistantReminderAction,
+  AssistantReminderActionResult,
+  AssistantDeviceMutationResult,
+  AssistantDeviceRegistrySnapshot,
+  RegisterAssistantDeviceRequest,
+  ReissueAssistantDeviceCredentialRequest,
   AggregationFeedbackRequest,
   AggregationSimulationExport,
   AggregationSimulationRequest,
@@ -139,6 +148,8 @@ let assistantActionService: AssistantActionService | null = null;
 let assistantBriefService: AssistantBriefService | null = null;
 let assistantBriefRelay: AssistantBriefRelay | null = null;
 let assistantControlService: AssistantControlService | null = null;
+let assistantExecutionService: AssistantExecutionService | null = null;
+let assistantDeviceService: AssistantDeviceService | null = null;
 let qqRuntimeManager: QQRuntimeManager | null = null;
 let informationAggregationService: InformationAggregationService | null = null;
 let loadedPersonalConfig: LoadedPersonalConfig | null = null;
@@ -152,6 +163,8 @@ let isQuitting = false;
 let shouldStartHidden = false;
 let runtimeErrorHandlersRegistered = false;
 let automaticBackupTimer: NodeJS.Timeout | null = null;
+let registeredAssistantShortcut: string | null = null;
+let assistantShortcutWarning = '';
 const AUTOMATIC_BACKUP_INITIAL_DELAY_MS = 5_000;
 const AUTOMATIC_BACKUP_CHECK_INTERVAL_MS = 60 * 60 * 1000;
 const closingDisplayIds = new Set<number>();
@@ -233,6 +246,12 @@ function broadcastAssistantActionSnapshot(snapshot: AssistantActionSnapshot) {
 function broadcastAssistantBriefRelayStatus(status: AssistantBriefRelayStatus) {
   for (const win of BrowserWindow.getAllWindows()) {
     if (!win.isDestroyed()) win.webContents.send('assistant-brief-relay-status', status);
+  }
+}
+
+function broadcastAssistantDeviceRegistry(snapshot: AssistantDeviceRegistrySnapshot) {
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (!win.isDestroyed()) win.webContents.send('assistant-device-registry', snapshot);
   }
 }
 
@@ -426,34 +445,90 @@ function openRuntimeCenter(): void {
   if (target) target.webContents.send('desktop-runtime-open-center');
 }
 
-function openAssistantCenter(focus: AssistantCenterOpenRequest['focus'] = 'overview'): void {
+function openAssistantCenter(
+  focus: AssistantCenterOpenRequest['focus'] = 'overview',
+  reminderId?: string,
+): void {
   showPanels();
   const target = [...windows.values()].find((win) => !win.isDestroyed() && win.isVisible());
   if (!target) return;
   const send = () => {
-    if (!target.isDestroyed()) target.webContents.send('assistant-control-open-center', { focus });
+    if (!target.isDestroyed()) target.webContents.send('assistant-control-open-center', { focus, reminderId });
   };
   if (target.webContents.isLoading()) target.webContents.once('did-finish-load', send);
   else send();
 }
 
+function registerAssistantGlobalShortcut(settings = assistantControlService?.getCachedSnapshot()?.settings.globalShortcut): boolean {
+  if (registeredAssistantShortcut) {
+    globalShortcut.unregister(registeredAssistantShortcut);
+    registeredAssistantShortcut = null;
+  }
+  assistantShortcutWarning = '';
+  if (!settings?.enabled) return true;
+  try {
+    if (!globalShortcut.register(settings.accelerator, () => openAssistantCenter('capture'))) {
+      assistantShortcutWarning = `助手全局快捷键 ${settings.accelerator} 注册失败，可能已被其他程序占用`;
+      logAppEvent('warning', 'Assistant global shortcut registration failed', { accelerator: settings.accelerator });
+      return false;
+    }
+    registeredAssistantShortcut = settings.accelerator;
+    return true;
+  } catch (error: any) {
+    assistantShortcutWarning = `助手全局快捷键 ${settings.accelerator} 无法注册`;
+    logAppEvent('warning', 'Assistant global shortcut registration error', {
+      accelerator: settings.accelerator,
+      message: error?.message || 'unknown error',
+    });
+    return false;
+  }
+}
+
+async function recordAssistantExecution(
+  operation: 'complete-action' | 'open-action-target' | 'show-source' | 'open-codex' | 'open-entertainment',
+  success: boolean,
+  context: { source?: 'agenda' | 'action'; sourceId?: string; failureCode?: string } = {},
+): Promise<AssistantControlSnapshot | null> {
+  if (!assistantControlService) return null;
+  try {
+    return await assistantControlService.recordExecution(operation, success ? 'success' : 'failed', context);
+  } catch (error: any) {
+    logAppEvent('error', 'Assistant execution record could not be persisted', {
+      operation,
+      source: context.source,
+      sourceId: context.sourceId,
+      message: error?.message || 'unknown error',
+    });
+    return assistantControlService.refresh(new Date(), false);
+  }
+}
+
 async function executeAssistantQuickAction(action: AssistantQuickActionKey): Promise<{ success: boolean; error?: string }> {
   if (!assistantControlService) return { success: false, error: '助手控制服务未初始化' };
+  let result: { success: boolean; error?: string };
   try {
     if (action === 'codex') {
       const target = assistantControlService.getResolvedCodexTarget();
-      if (!target) return { success: false, error: '未找到 Codex，请在助手控制中心指定 exe 或快捷方式' };
-      const error = await shell.openPath(target);
-      return error ? { success: false, error } : { success: true };
-    }
-    if (action === 'entertainment') {
+      if (!target) result = { success: false, error: '未找到 Codex，请在助手控制中心指定 exe 或快捷方式' };
+      else {
+        const error = await shell.openPath(target);
+        result = error ? { success: false, error: '系统未能打开 Codex' } : { success: true };
+      }
+    } else if (action === 'entertainment') {
       await shell.openExternal(assistantControlService.getEntertainmentUrl(), { activate: true });
-      return { success: true };
+      result = { success: true };
+    } else {
+      result = { success: false, error: '未知快捷动作' };
     }
-    return { success: false, error: '未知快捷动作' };
   } catch (error: any) {
-    return { success: false, error: error?.message || '快捷动作执行失败' };
+    result = { success: false, error: error?.message || '快捷动作执行失败' };
   }
+  await recordAssistantExecution(
+    action === 'codex' ? 'open-codex' : 'open-entertainment',
+    result.success,
+    result.success ? {} : { failureCode: 'open-failed' },
+  );
+  return result;
 }
 
 function restartDesktopApp(): void {
@@ -787,7 +862,7 @@ function buildTrayMenu() {
       click: () => openAssistantCenter('overview'),
     },
     {
-      label: '快速记录事项…',
+      label: `快速记录事项…${assistantSnapshot?.settings.globalShortcut.enabled ? ` (${assistantSnapshot.settings.globalShortcut.accelerator})` : ''}`,
       click: () => openAssistantCenter('capture'),
     },
     {
@@ -941,12 +1016,17 @@ app.whenReady().then(async () => {
     getActionSnapshot: (options, now) => assistantActionService!.getSnapshot(options, now),
     getAggregationSnapshot: (options) => informationAggregationService!.getSnapshot(options),
   });
+  const briefRelayConfig = resolveBriefRelayConfig(loadedPersonalConfig.config);
   assistantBriefRelay = new AssistantBriefRelay(
-    resolveBriefRelayConfig(loadedPersonalConfig.config),
+    briefRelayConfig,
     app.getPath('userData'),
   );
   assistantBriefRelay.on('status', (status: AssistantBriefRelayStatus) => {
     broadcastAssistantBriefRelayStatus(status);
+  });
+  assistantDeviceService = new AssistantDeviceService(briefRelayConfig);
+  assistantDeviceService.on('snapshot', (snapshot: AssistantDeviceRegistrySnapshot) => {
+    broadcastAssistantDeviceRegistry(snapshot);
   });
   assistantControlService = new AssistantControlService({
     userDataPath: app.getPath('userData'),
@@ -955,6 +1035,13 @@ app.whenReady().then(async () => {
     codexSearchRoots: process.platform === 'win32'
       ? [path.join(app.getPath('home'), 'AppData', 'Local', 'OpenAI', 'Codex', 'bin')]
       : [],
+    getRuntimeWarnings: () => assistantShortcutWarning ? [assistantShortcutWarning] : [],
+  });
+  assistantExecutionService = new AssistantExecutionService({
+    getActionById: (actionId) => assistantActionService!.getActionById(actionId),
+    updateAction: (request) => assistantActionService!.updateAction(request),
+    openPath: (target) => shell.openPath(target),
+    openExternal: (target) => shell.openExternal(target, { activate: true }),
   });
   assistantControlService.on('snapshot', (snapshot: AssistantControlSnapshot) => {
     broadcastAssistantControlSnapshot(snapshot);
@@ -968,7 +1055,7 @@ app.whenReady().then(async () => {
     });
     if (!Notification.isSupported()) return;
     const notification = new Notification({ title: payload.title, body: payload.body, silent: false });
-    notification.on('click', () => openAssistantCenter('reminders'));
+    notification.on('click', () => openAssistantCenter('reminders', payload.item.id));
     notification.show();
   });
   informationAggregationService.on('snapshot', (snapshot: AggregationSnapshot) => {
@@ -1047,7 +1134,12 @@ app.whenReady().then(async () => {
     if (!isRecord(patch) || !jsonByteLengthWithin(patch, 64 * 1024)) {
       throw new Error('助手设置补丁无效或超过 64 KB 限制');
     }
-    return assistantControlService.updateSettings(patch);
+    const snapshot = await assistantControlService.updateSettings(patch);
+    if (Object.prototype.hasOwnProperty.call(patch, 'globalShortcut')) {
+      registerAssistantGlobalShortcut(snapshot.settings.globalShortcut);
+      return assistantControlService.refresh(new Date(), false);
+    }
+    return snapshot;
   });
 
   ipcMain.handle('assistantControl:snooze', async (_event, request: unknown): Promise<AssistantReminderMutationResult> => {
@@ -1079,6 +1171,35 @@ app.whenReady().then(async () => {
     }
   });
 
+  ipcMain.handle('assistantControl:executeReminderAction', async (_event, request: unknown): Promise<AssistantReminderActionResult> => {
+    if (!assistantControlService || !assistantExecutionService) throw new Error('助手执行服务未初始化');
+    const fallbackSnapshot = () => assistantControlService!.refresh(new Date(), false);
+    if (!isRecord(request)
+      || !jsonByteLengthWithin(request, 4 * 1024)
+      || !isSafeIdentifier(request.reminderId, 96)
+      || !['complete', 'open-target', 'show-source'].includes(String(request.action))) {
+      return { success: false, error: '提醒操作参数无效', snapshot: await fallbackSnapshot() };
+    }
+    const item = await assistantControlService.findReminder(request.reminderId);
+    if (!item) return { success: false, error: '提醒已过期或对应事项已变化', snapshot: await fallbackSnapshot() };
+    const action = request.action as AssistantReminderAction;
+    const outcome = await assistantExecutionService.executeReminder(item, action);
+    const operation = action === 'complete'
+      ? 'complete-action'
+      : action === 'open-target' ? 'open-action-target' : 'show-source';
+    const recordedSnapshot = await recordAssistantExecution(operation, outcome.success, {
+      source: item.source,
+      sourceId: item.sourceId,
+      failureCode: outcome.failureCode,
+    });
+    return {
+      success: outcome.success,
+      error: outcome.error,
+      navigation: outcome.navigation,
+      snapshot: recordedSnapshot || await fallbackSnapshot(),
+    };
+  });
+
   ipcMain.handle('assistantControl:executeQuickAction', async (_event, action: unknown) => {
     if (action !== 'codex' && action !== 'entertainment') return { success: false, error: '未知快捷动作' };
     return executeAssistantQuickAction(action);
@@ -1108,9 +1229,26 @@ app.whenReady().then(async () => {
     return assistantActionService.createAction(request);
   });
 
-  ipcMain.handle('assistantAction:update', (_event, request: unknown) => {
+  ipcMain.handle('assistantAction:update', async (_event, request: unknown) => {
     if (!assistantActionService) throw new Error('行动收件箱未初始化');
-    return assistantActionService.updateAction(request);
+    const previous = isRecord(request) ? assistantActionService.getActionById(request.id) : null;
+    const result = assistantActionService.updateAction(request);
+    if (isRecord(request) && request.status === 'done' && previous?.status === 'open') {
+      await recordAssistantExecution('complete-action', true, { source: 'action', sourceId: result.action.id });
+    }
+    return result;
+  });
+
+  ipcMain.handle('assistantAction:openTarget', async (_event, actionId: unknown): Promise<AssistantActionTargetOpenResult> => {
+    if (!assistantExecutionService) return { success: false, error: '助手执行服务未初始化' };
+    if (!isSafeIdentifier(actionId, 128)) return { success: false, error: '行动 ID 无效' };
+    const result = await assistantExecutionService.openActionTarget(actionId);
+    await recordAssistantExecution('open-action-target', result.success, {
+      source: 'action',
+      sourceId: actionId,
+      failureCode: result.failureCode,
+    });
+    return { success: result.success, error: result.error };
   });
 
   ipcMain.handle('assistantBrief:getSnapshot', (_event, options?: AssistantBriefSnapshotOptions) => {
@@ -1158,6 +1296,60 @@ app.whenReady().then(async () => {
         status: assistantBriefRelay.getStatus(),
       };
     }
+  });
+
+  ipcMain.handle('assistantDevice:getRegistry', async (): Promise<AssistantDeviceRegistrySnapshot> => {
+    if (!assistantDeviceService) {
+      return { enabled: false, configured: false, state: 'disabled', devices: [], error: '设备管理服务未初始化' };
+    }
+    return assistantDeviceService.getSnapshot();
+  });
+
+  ipcMain.handle('assistantDevice:register', async (_event, request: unknown): Promise<AssistantDeviceMutationResult> => {
+    if (!assistantDeviceService) {
+      return {
+        success: false,
+        error: '设备管理服务未初始化',
+        snapshot: { enabled: false, configured: false, state: 'disabled', devices: [] },
+      };
+    }
+    if (!isRecord(request) || !jsonByteLengthWithin(request, 4 * 1024)) {
+      return { success: false, error: '设备注册参数无效', snapshot: assistantDeviceService.getCachedSnapshot() };
+    }
+    return assistantDeviceService.register(request as unknown as RegisterAssistantDeviceRequest);
+  });
+
+  ipcMain.handle('assistantDevice:reissue', async (_event, request: unknown): Promise<AssistantDeviceMutationResult> => {
+    if (!assistantDeviceService) {
+      return {
+        success: false,
+        error: '设备管理服务未初始化',
+        snapshot: { enabled: false, configured: false, state: 'disabled', devices: [] },
+      };
+    }
+    if (!isRecord(request) || !jsonByteLengthWithin(request, 4 * 1024)) {
+      return { success: false, error: '设备凭据签发参数无效', snapshot: assistantDeviceService.getCachedSnapshot() };
+    }
+    return assistantDeviceService.reissue(request as unknown as ReissueAssistantDeviceCredentialRequest);
+  });
+
+  ipcMain.handle('assistantDevice:revoke', async (_event, deviceId: unknown): Promise<AssistantDeviceMutationResult> => {
+    if (!assistantDeviceService) {
+      return {
+        success: false,
+        error: '设备管理服务未初始化',
+        snapshot: { enabled: false, configured: false, state: 'disabled', devices: [] },
+      };
+    }
+    return assistantDeviceService.revoke(deviceId);
+  });
+
+  ipcMain.handle('assistantDevice:copyCredential', (_event, token: unknown) => {
+    if (typeof token !== 'string' || !ASSISTANT_DEVICE_TOKEN_PATTERN.test(token)) {
+      return { success: false, error: '设备凭据格式无效' };
+    }
+    clipboard.writeText(token);
+    return { success: true };
   });
 
   ipcMain.handle('qqRuntime:getStatus', async () => {
@@ -1714,6 +1906,11 @@ app.whenReady().then(async () => {
   createTray();
 
   assistantControlService?.start();
+  if (assistantControlService) {
+    const initialAssistantSnapshot = await assistantControlService.refresh(new Date(), false);
+    registerAssistantGlobalShortcut(initialAssistantSnapshot.settings.globalShortcut);
+    if (assistantShortcutWarning) await assistantControlService.refresh(new Date(), false);
+  }
 
   scheduleAutomaticBackup();
 

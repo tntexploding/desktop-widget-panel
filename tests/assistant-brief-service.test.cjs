@@ -160,6 +160,7 @@ test('published V1 schema and 320x240 reference sample share the privacy contrac
   const schema = JSON.parse(fs.readFileSync(path.join(root, 'docs', 'schemas', 'assistant-brief-v1.schema.json'), 'utf8'));
   const sample = JSON.parse(fs.readFileSync(path.join(root, 'examples', 'device-projection', 'brief.sample.json'), 'utf8'));
   const client = fs.readFileSync(path.join(root, 'examples', 'device-projection', 'app.js'), 'utf8');
+  const clientState = fs.readFileSync(path.join(root, 'examples', 'device-projection', 'client-state.js'), 'utf8');
 
   for (const key of schema.required) assert.equal(Object.hasOwn(sample, key), true, `sample is missing ${key}`);
   assert.equal(sample.schemaId, schema.properties.schemaId.const);
@@ -177,8 +178,11 @@ test('published V1 schema and 320x240 reference sample share the privacy contrac
   assert.match(sample.actions.items[0].id, new RegExp(schema.$defs.actionItem.properties.id.pattern));
   assert.match(sample.topics.items[0].id, new RegExp(schema.$defs.topicItem.properties.id.pattern));
   assert.equal(client.includes('innerHTML'), false, 'reference client must render untrusted titles as text');
-  assert.match(client, /url\.origin !== window\.location\.origin/);
-  assert.match(client, /excludedPrivacyFlags\.some/);
-  assert.match(client, /currentSnapshot = null;\s*renderError\(error\)/);
+  assert.equal(client.includes('URLSearchParams'), false, 'reference client must not accept credentials or sources through the URL');
+  assert.match(clientState, /远程中继必须使用 HTTPS/);
+  assert.match(clientState, /excludedPrivacyFlags\.some/);
+  assert.match(clientState, /containsSecretField/);
+  assert.match(client, /credentials: 'omit'/);
+  assert.match(client, /if \(configuration && cache\) render\(cache\.snapshot/);
   assert.match(client, /简报响应不是有效 JSON/);
 });

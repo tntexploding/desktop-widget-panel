@@ -5,7 +5,7 @@ import 'react-grid-layout/css/styles.css';
 import 'react-resizable/css/styles.css';
 import './App.css';
 import { WidgetConfig, PanelSettings, defaultPanelSettings } from '../shared/types';
-import type { AssistantCenterOpenRequest, AssistantControlSnapshot, DesktopRuntimeSnapshot } from '../shared/types';
+import type { AssistantCenterOpenRequest, AssistantControlSnapshot, AssistantSourceNavigation, DesktopRuntimeSnapshot } from '../shared/types';
 import { CORE_WIDGET_PRESETS } from '../shared/core-layout';
 import WidgetContainer from './components/WidgetContainer';
 import { closeAllContextMenus } from './components/ContextMenu';
@@ -68,10 +68,13 @@ function App() {
   const [assistantSnapshot, setAssistantSnapshot] = useState<AssistantControlSnapshot | null>(null);
   const [assistantCenterVisible, setAssistantCenterVisible] = useState(false);
   const [assistantCenterFocus, setAssistantCenterFocus] = useState<AssistantCenterOpenRequest['focus']>('overview');
+  const [assistantReminderFocusId, setAssistantReminderFocusId] = useState<string | undefined>();
+  const [highlightedWidgetId, setHighlightedWidgetId] = useState('');
   const [firstRunVisible, setFirstRunVisible] = useState(false);
   const [recoveryNoticeVisible, setRecoveryNoticeVisible] = useState(true);
   const appRef = useRef<HTMLDivElement>(null);
   const saveTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const widgetHighlightTimerRef = useRef<number | null>(null);
   const isDraggingRef = useRef(false);
 
   // 监听窗口大小变化
@@ -164,6 +167,7 @@ function App() {
 
   useEffect(() => () => {
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    if (widgetHighlightTimerRef.current) window.clearTimeout(widgetHighlightTimerRef.current);
   }, []);
 
   useEffect(() => {
@@ -182,6 +186,7 @@ function App() {
       setRuntimeCenterVisible(false);
       setFirstRunVisible(false);
       setAssistantCenterFocus(request?.focus || 'overview');
+      setAssistantReminderFocusId(request?.reminderId);
       setAssistantCenterVisible(true);
     });
 
@@ -506,8 +511,29 @@ function App() {
     setRuntimeCenterVisible(false);
     setFirstRunVisible(false);
     setAssistantCenterFocus(focus);
+    setAssistantReminderFocusId(undefined);
     setAssistantCenterVisible(true);
   };
+
+  const navigateAssistantSource = useCallback((navigation: AssistantSourceNavigation): boolean => {
+    const targetWidget = widgets.find((widget) => widget.type === navigation.widgetType);
+    if (!targetWidget) return false;
+    setAssistantCenterVisible(false);
+    setHighlightedWidgetId(targetWidget.id);
+    if (widgetHighlightTimerRef.current) window.clearTimeout(widgetHighlightTimerRef.current);
+    widgetHighlightTimerRef.current = window.setTimeout(() => {
+      setHighlightedWidgetId('');
+      widgetHighlightTimerRef.current = null;
+    }, 2400);
+    window.requestAnimationFrame(() => {
+      const element = [...document.querySelectorAll<HTMLElement>('[data-widget-id]')]
+        .find((candidate) => candidate.dataset.widgetId === targetWidget.id);
+      element?.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' });
+      element?.focus({ preventScroll: true });
+      window.dispatchEvent(new CustomEvent('desktop-console:assistant-source-focus', { detail: navigation }));
+    });
+    return true;
+  }, [widgets]);
 
   return (
     <div className="app" ref={appRef} style={appStyle} onContextMenu={handleAppContextMenu}>
@@ -566,6 +592,7 @@ function App() {
               <WidgetContainer
                 config={config}
                 panelSettings={panelSettings}
+                highlighted={highlightedWidgetId === config.id}
                 onRemove={removeWidget}
                 onSettingsChange={updateWidgetSettings}
                 onTitleChange={updateWidgetTitle}
@@ -661,7 +688,9 @@ function App() {
         <AssistantControlCenter
           snapshot={assistantSnapshot}
           initialFocus={assistantCenterFocus}
+          reminderFocusId={assistantReminderFocusId}
           onSnapshot={setAssistantSnapshot}
+          onNavigateSource={navigateAssistantSource}
           onClose={() => setAssistantCenterVisible(false)}
         />
       )}

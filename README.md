@@ -17,12 +17,14 @@ Windows 桌面磁贴控制台，基于 Electron + React + TypeScript 构建。�
 - 多显示器支持：每个启用的显示器对应一个独立面板窗口
 - 单实例常驻：第二次启动只唤回现有面板，不重复初始化服务
 - 系统托盘管理：显示/隐藏面板、选择显示器、切换置顶、QQ 模式、重启与退出
-- 全局快捷键 `Ctrl+Shift+D` 显示或隐藏所有面板
+- 全局快捷键 `Ctrl+Shift+D` 显示或隐藏所有面板；可配置助手快捷键默认 `Ctrl+Shift+Space`
 - 安装版可选择随 Windows 启动及自启时静默驻留；`Alt+F4` 默认隐藏到托盘
 - 异常会话识别、渲染进程限次恢复、凭据脱敏轮转日志和最近 7 份本地快照
 - 首次启动引导与运行维护中心，集中管理常驻行为、备份、核心布局和只读诊断
 - 助手中心集中呈现下一项日程、快速捕获、到期提醒、Codex 与娱乐入口
+- 行动提醒可直接完成、按 ID 安全打开目标或定位原行动；最近执行结果脱敏留痕
 - 日程和行动可在后台生成去重提醒，支持静默时段、稍后提醒、忽略及重启恢复
+- 可信设备中心按屏幕签发独立只读凭据，支持到期、重签、吊销和最后读取检查
 - 13 种内置磁贴和本地插件扩展系统
 - 磁贴右键设置：标题、类型专属配置、背景、边框、透明度和发光效果
 - 面板空白处右键设置：网格背景、图片背景和图片模式下的默认磁贴透明度
@@ -44,7 +46,7 @@ Windows 桌面磁贴控制台，基于 Electron + React + TypeScript 构建。�
 | 配置诊断 | 结构化编辑个人配置，检查课表、QQ 路径、聚合规则、隐私与存储；深度检查只访问 localhost，不操作进程 |
 | 聚合实验室 | 粘贴或导入模拟群聊，使用生产聚合引擎查看聚类边界、逐项评分和可逆兴趣学习，全程不连接 QQ |
 | 行动收件箱 | 手动捕获事项，或把聚合主题转成可追踪行动；支持优先级、计划时间、完成/恢复、打开目标和加入日程 |
-| 今日简报 | 合并下一项日程、待处理行动和高相关主题，提供桌面/设备视图、JSON 导出和显式触发的认证云端发布 |
+| 今日简报 | 合并下一项日程、待处理行动和高相关主题，提供桌面/设备视图、JSON 导出、手动云端发布和可信设备管理 |
 
 QQ 图片消息可以打开内置图片查看器，进行缩放、平移、复制、保存以及保存后打开所在文件夹。
 
@@ -73,7 +75,7 @@ npx tsc -p tsconfig.json --noEmit
 npm start
 ```
 
-`scripts/dev-electron.js` 会先编译主进程，再启动 Electron，并通过环境变量让窗口加载 `http://localhost:5173`。执行 `npm run build` 后，`npm start` 会通过受控的 `desktop-console://app/` 协议加载 `dist/renderer` 中的生产构建。`npm run dist:win` 输出 `release/DesktopConsole-Setup-0.3.0-x64.exe`；当前未配置发布者代码签名证书，Windows 可能显示“未知发布者”。
+`scripts/dev-electron.js` 会先编译主进程，再启动 Electron，并通过环境变量让窗口加载 `http://localhost:5173`。执行 `npm run build` 后，`npm start` 会通过受控的 `desktop-console://app/` 协议加载 `dist/renderer` 中的生产构建。`npm run dist:win` 输出 `release/DesktopConsole-Setup-0.5.0-x64.exe`；当前未配置发布者代码签名证书，Windows 可能显示“未知发布者”。
 
 在 Windows PowerShell 执行策略阻止 `npm.ps1` 时，可将命令写为 `npm.cmd` 和 `npx.cmd`。
 
@@ -83,7 +85,7 @@ npm start
 2. 全新数据目录默认创建“下一项、今日简报、行动收件箱、群聊聚合、配置诊断”；已有布局不会被覆盖。
 3. 拖动磁贴标题栏移动位置，拖动右下角调整大小。
 4. 右键磁贴配置内容和样式；右键面板空白处配置全局背景。
-5. 点击右下角“助手”打开助手中心，可直接按 Enter 捕获行动、处理提醒，或启动 Codex 和 Bilibili。
+5. 点击右下角“助手”或按默认 `Ctrl+Shift+Space` 打开助手中心；可直接捕获行动、完成或定位提醒事项，并启动 Codex 和 Bilibili。
 6. 点击右下角 `+` 添加其他磁贴，点击“维护”管理常驻、备份、日志和诊断。
 7. 通过系统托盘选择其他显示器，或使用 `Ctrl+Shift+D` 显示/隐藏面板；默认只有托盘“退出”会结束常驻服务。关闭“关闭时驻留托盘”后，关闭最后一个面板也会退出。
 
@@ -91,7 +93,7 @@ npm start
 
 暂不接入真实 QQ 时，可先添加“聚合实验室”“行动收件箱”和“今日简报”，使用内置样例或自己的脱敏聊天文本调试群优先级、关键词、主题时间窗和兴趣反馈，再把感兴趣的主题转成行动并汇入只读简报。实验室、刷新和预览都只读取本地数据；只有配置中继后主动点击“发布到设备”才会访问网络。
 
-可选 Ubuntu 中继位于 `services/brief-relay`，使用独立读写令牌、V1 Schema 校验和 SQLite 保留。Docker 部署与 HTTPS 反向代理配置见[云端简报中继 V1](docs/云端简报中继V1.md)。
+可选 Ubuntu 中继位于 `services/brief-relay`，使用 Windows 管理/写入令牌、逐设备只读令牌、V1 Schema 校验和 SQLite 保留。配置中继后，可在“今日简报 → 设备”注册、重签或吊销屏幕；一次性设备令牌不会写入桌面状态。Docker 部署、HTTPS 反向代理与 1.0 迁移见[云端简报中继 V1](docs/云端简报中继V1.md)。
 
 QQ 磁贴和系统托盘都提供“个人 / Bot”切换。切换优先请求目标程序正常退出；若失败，只会在磁贴中明确确认后按已配置安装目录结束对应进程。Bot 启动失败时默认回退到个人 QQ。详见[个人助理配置与运行指南](docs/个人助理配置与运行指南.md)。
 
@@ -122,7 +124,9 @@ desktop-widget-panel/
 │   │   ├── assistant-action-service.ts # 本地行动校验、去重、排序与持久化
 │   │   ├── assistant-brief-service.ts # 日程、行动和主题的只读设备投影
 │   │   ├── assistant-brief-relay.ts # 手动发布、超时控制和本地失败队列
+│   │   ├── assistant-device-service.ts # 逐设备注册、重签、吊销和元数据缓存
 │   │   ├── assistant-control-service.ts # 主动提醒、静默时段、去重和快捷目标
+│   │   ├── assistant-execution-service.ts # 行动 ID 绑定、安全目标策略与固定执行枚举
 │   │   ├── brief-relay-endpoint.ts # HTTPS / 本机 HTTP 地址安全策略
 │   │   ├── aggregation-engine.ts      # 群消息标准化、主题聚类与兴趣评分
 │   │   ├── aggregation-simulator.ts   # 本地模拟数据解析、评分轨迹与反馈沙盒
@@ -140,7 +144,7 @@ desktop-widget-panel/
 │       ├── App.tsx                  # 网格布局、磁贴管理和跨磁贴通信
 │       ├── plugin-runtime.ts        # 本地插件协议模块导入与注册
 │       ├── components/
-│       │   ├── AssistantControl/    # 助手中心、快速捕获、提醒与设置
+│       │   ├── AssistantControl/    # 助手中心、快速捕获、提醒、执行记录与设置
 │       │   ├── WidgetContainer.tsx  # 磁贴外壳和通用右键设置
 │       │   ├── ContextMenu.tsx      # 右键菜单和通用表单控件
 │       │   ├── PanelSettingsMenu.tsx # 面板背景设置
@@ -158,6 +162,7 @@ desktop-widget-panel/
 │           ├── AggregationLabWidget.tsx
 │           ├── AssistantActionWidget.tsx
 │           ├── AssistantBriefWidget.tsx
+│           ├── AssistantDeviceManager.tsx
 │           ├── LauncherWidget.tsx
 │           └── TaskSchedulerWidget.tsx
 │
@@ -171,7 +176,7 @@ desktop-widget-panel/
 │
 ├── examples/
 │   ├── api-server.js                # API 磁贴本地示例服务
-│   ├── device-projection/           # 320×240 今日简报参考客户端
+│   ├── device-projection/           # 320×240 带凭据、缓存和状态提示的参考客户端
 │   └── plugins/
 │       ├── hello-world/             # 最简插件和设置面板示例
 │       └── countdown/               # 倒计时插件示例
@@ -247,12 +252,13 @@ desktop-widget-panel/
 10. 行动加入日程 → IPC 广播 → `App.tsx` 将固定 ID 事件注入第一个日程磁贴
 11. 今日简报读取日程、行动和主题缓存 → 生成 `display-safe-v1` 快照 → 桌面展示或手动导出
 12. 用户点击发布 → 主进程再次校验隐私标记 → HTTPS 写入 Ubuntu 中继 → SQLite 保留最近版本
-13. 设备通过独立读取凭据获取最新 V1 JSON；320×240 参考客户端呈现只读重点
+13. 设备通过独立读取凭据条件获取最新 V1 JSON；320×240 客户端校验并缓存，离线/过期/吊销状态可见
 14. 任务计划磁贴启动调度器 → `task-scheduler.ts` 每秒检查 → 执行、日志和通知
 15. 任务启用联动 → IPC 广播 → `App.tsx` 将数据注入第一个日程或快捷启动磁贴
 16. 插件启动加载 → 主进程读取文件 → IPC 传输代码 → 渲染进程动态注册磁贴
 17. 提醒服务合并日程和行动 → 静默时段与持久化去重 → 系统通知或助手中心待处理列表
 18. 助手中心快捷执行 → 主进程校验固定目标 → 启动 Codex 或打开配置后的 Bilibili 地址
+19. 提醒执行 → 主进程按提醒 ID 解析原行动 → 完成、按策略打开目标或返回来源定位 → 写入脱敏结果记录
 
 ### 跨磁贴联动
 
@@ -287,6 +293,8 @@ desktop-widget-panel/
 - [云端简报中继 V1](docs/云端简报中继V1.md)
 - [V0.2 常驻运行与维护](docs/V0.2常驻运行与维护.md)
 - [V0.3 主动提醒与快捷执行](docs/V0.3主动提醒与快捷执行.md)
+- [V0.4 个人执行闭环](docs/V0.4个人执行闭环.md)
+- [V0.5 可信设备投影](docs/V0.5可信设备投影.md)
 
 ## 当前边界
 
@@ -296,8 +304,9 @@ desktop-widget-panel/
 - 本地快照当前提供创建、保留和打开目录；应用内校验恢复流程尚未实现，恢复需在应用退出后手动操作。
 - QQ 能力依赖本机 NapCat/AstrBot，当前切换管理器只支持 Windows。
 - 旧版 `.xls` 课表读取依赖 Windows ACE OLEDB 16；格式无法定位的“其它课程”需手动补入日程。
-- 今日简报的只读协议、认证中继、Windows 手动发布和 320×240 参考客户端已经完成；后台自动同步、设备注册/吊销和模型生成式摘要仍属于下一阶段。
-- 主动提醒依赖 DesktopConsole 进程驻留；退出应用后不会由独立 Windows 服务继续执行。V0.3 仍不主动接入真实 QQ。
+- 今日简报的只读协议、认证中继、Windows 手动发布、逐设备注册/重签/吊销和离线参考客户端已经完成；后台自动同步、设备动作回传和模型生成式摘要仍属于下一阶段。
+- 主动提醒和助手全局快捷键依赖 DesktopConsole 进程驻留；退出应用后不会由独立 Windows 服务继续执行。V0.5 仍不主动接入真实 QQ。
+- 助手只执行固定动作并按本地 ID 重新解析目标；任意命令、设备反向控制和自动云端执行不在当前边界内。
 - 插件是受信任的本地脚本，不应安装来源不明的插件。
 - 主进程任务调度器预留了 `cron` 类型，但当前界面只提供单次、每天、每周和间隔触发。
 

@@ -5,6 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="dark" />
     <meta name="theme-color" content="#06141c" />
+    <meta name="referrer" content="no-referrer" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'" />
     <title>DesktopConsole 设备投影</title>
     <link rel="icon" href="data:," />
     <link rel="stylesheet" href="./style.css" />
@@ -13,7 +15,11 @@
     <main class="device-shell" aria-labelledby="screen-title" aria-busy="true">
       <header class="status-bar">
         <div class="brand"><i aria-hidden="true"></i><strong id="screen-title">DESKTOP CONSOLE</strong></div>
-        <div class="source-state"><span id="source-label">LOADING</span><time id="current-time"></time></div>
+        <div class="source-state">
+          <span id="source-label" aria-live="polite">LOADING</span>
+          <time id="current-time"></time>
+          <button type="button" id="setup-open" aria-label="打开设备连接设置" title="设备连接设置">⚙</button>
+        </div>
       </header>
 
       <section class="focus-panel" id="focus-panel" aria-label="当前重点">
@@ -47,6 +53,27 @@
         <time id="freshness-label">等待同步</time>
       </footer>
     </main>
+    <section class="device-setup" id="device-setup" role="dialog" aria-modal="true" aria-labelledby="setup-title" aria-describedby="setup-description" hidden>
+      <form id="setup-form">
+        <header>
+          <div><span>DEVICE / CONNECTION</span><h2 id="setup-title">连接可信中继</h2></div>
+          <button type="button" id="setup-close" aria-label="关闭设备连接设置">×</button>
+        </header>
+        <p id="setup-description">从桌面端“今日简报 → 设备”复制中继地址和一次性设备令牌。配置只保存在当前设备。</p>
+        <label for="setup-endpoint">中继地址</label>
+        <input id="setup-endpoint" name="endpoint" type="url" inputmode="url" autocomplete="url" placeholder="https://brief.example.com" required />
+        <label for="setup-token">设备读取令牌</label>
+        <input id="setup-token" name="token" type="password" autocomplete="off" spellcheck="false" placeholder="dcv1.…" />
+        <small id="setup-token-hint">已配置时留空可继续使用原令牌。</small>
+        <div class="setup-message" id="setup-message" role="status" aria-live="polite"></div>
+        <div class="setup-actions">
+          <button type="submit" class="is-primary">保存并连接</button>
+          <button type="button" id="setup-sample">使用示例</button>
+          <button type="button" id="setup-clear">清除本机配置</button>
+        </div>
+      </form>
+    </section>
+    <script src="./client-state.js" defer></script>
     <script src="./app.js" defer></script>
   </body>
 </html>

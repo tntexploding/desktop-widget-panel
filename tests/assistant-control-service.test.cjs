@@ -181,6 +181,39 @@ test('assistant settings normalize bounds and Codex auto-detection chooses the n
     assert.equal(normalized.reminders.defaultSnoozeMinutes, 5);
     assert.equal(normalized.reminders.quietHoursStart, '22:30');
     assert.equal(normalized.quickActions.entertainmentUrl, 'https://www.bilibili.com/');
+    assert.equal(normalized.globalShortcut.enabled, true);
+    assert.equal(normalized.globalShortcut.accelerator, 'Ctrl+Shift+Space');
+    const alternateShortcut = normalizeAssistantControlSettings({
+      globalShortcut: { enabled: false, accelerator: 'Ctrl+Alt+Space' },
+    });
+    assert.equal(alternateShortcut.globalShortcut.enabled, false);
+    assert.equal(alternateShortcut.globalShortcut.accelerator, 'Ctrl+Alt+Space');
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('assistant execution history persists only fixed metadata and survives restart', async () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'desktop-console-execution-history-'));
+  try {
+    const service = createService(directory, [], [], []);
+    const snapshot = await service.recordExecution('open-action-target', 'failed', {
+      source: 'action',
+      sourceId: 'action-private',
+      failureCode: 'target-not-allowed',
+    });
+    assert.equal(snapshot.executions.recent.length, 1);
+    assert.equal(snapshot.executions.recent[0].operation, 'open-action-target');
+    assert.equal(snapshot.executions.recent[0].failureCode, 'target-not-allowed');
+
+    const persisted = fs.readFileSync(path.join(directory, 'panel-data', 'assistant-control', 'state.json'), 'utf8');
+    assert.equal(persisted.includes('Private title'), false);
+    assert.equal(persisted.includes('C:\\Private'), false);
+
+    const restarted = createService(directory, [], [], []);
+    const afterRestart = await restarted.refresh(new Date(), false);
+    assert.equal(afterRestart.executions.recent.length, 1);
+    assert.equal(afterRestart.executions.recent[0].sourceId, 'action-private');
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
   }

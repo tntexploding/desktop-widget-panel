@@ -3,7 +3,7 @@ services:
     build:
       context: ../..
       dockerfile: services/brief-relay/Dockerfile
-    image: desktop-console-brief-relay:1.0.0
+    image: desktop-console-brief-relay:1.1.0
     container_name: desktop-console-brief-relay
     restart: unless-stopped
     init: true
@@ -11,8 +11,11 @@ services:
       - "${BRIEF_RELAY_BIND_ADDRESS:-127.0.0.1}:${BRIEF_RELAY_PORT:-8787}:8787"
     environment:
       BRIEF_RELAY_WRITE_TOKEN: "${BRIEF_RELAY_WRITE_TOKEN:?set BRIEF_RELAY_WRITE_TOKEN in .env}"
-      BRIEF_RELAY_READ_TOKEN: "${BRIEF_RELAY_READ_TOKEN:?set BRIEF_RELAY_READ_TOKEN in .env}"
+      BRIEF_RELAY_READ_TOKEN: "${BRIEF_RELAY_READ_TOKEN:-}"
       BRIEF_RELAY_RETENTION_COUNT: "${BRIEF_RELAY_RETENTION_COUNT:-24}"
+      BRIEF_RELAY_MAX_DEVICES: "${BRIEF_RELAY_MAX_DEVICES:-64}"
+      BRIEF_RELAY_DEVICE_TTL_DAYS: "${BRIEF_RELAY_DEVICE_TTL_DAYS:-90}"
+      BRIEF_RELAY_CLIENT_STALE_AFTER_MS: "${BRIEF_RELAY_CLIENT_STALE_AFTER_MS:-900000}"
       BRIEF_RELAY_MAX_SNAPSHOT_AGE_MS: "${BRIEF_RELAY_MAX_SNAPSHOT_AGE_MS:-604800000}"
       BRIEF_RELAY_ALLOWED_ORIGIN: "${BRIEF_RELAY_ALLOWED_ORIGIN:-}"
     volumes:

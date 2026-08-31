@@ -3,12 +3,15 @@ import type {
   AssistantCenterOpenRequest,
   AssistantControlSnapshot,
   AssistantQuickActionKey,
+  AssistantReminderAction,
   AssistantReminderItem,
+  AssistantSourceNavigation,
   CreateAssistantActionRequest,
   UpdateAssistantControlSettingsRequest,
 } from '../../../shared/types';
 import AppDialog from '../AppDialog';
 import AssistantControlSettings from './AssistantControlSettings';
+import AssistantExecutionHistory from './AssistantExecutionHistory';
 import AssistantQuickCapture from './AssistantQuickCapture';
 import AssistantReminderList from './AssistantReminderList';
 import './AssistantControl.css';
@@ -16,7 +19,9 @@ import './AssistantControl.css';
 interface AssistantControlCenterProps {
   snapshot: AssistantControlSnapshot | null;
   initialFocus: AssistantCenterOpenRequest['focus'];
+  reminderFocusId?: string;
   onSnapshot: (snapshot: AssistantControlSnapshot) => void;
+  onNavigateSource: (navigation: AssistantSourceNavigation) => boolean;
   onClose: () => void;
 }
 
@@ -37,7 +42,14 @@ function formatAgendaTime(snapshot: AssistantControlSnapshot, now: Date): { coun
   return { countdown, range: `${day} ${startTime}–${endTime}` };
 }
 
-function AssistantControlCenter({ snapshot: externalSnapshot, initialFocus, onSnapshot, onClose }: AssistantControlCenterProps) {
+function AssistantControlCenter({
+  snapshot: externalSnapshot,
+  initialFocus,
+  reminderFocusId,
+  onSnapshot,
+  onNavigateSource,
+  onClose,
+}: AssistantControlCenterProps) {
   const [snapshot, setSnapshot] = useState(externalSnapshot);
   const [busyKey, setBusyKey] = useState('');
   const [error, setError] = useState('');
@@ -122,6 +134,27 @@ function AssistantControlCenter({ snapshot: externalSnapshot, initialFocus, onSn
     }
   };
 
+  const executeReminderAction = async (item: AssistantReminderItem, action: AssistantReminderAction) => {
+    if (!window.electronAPI?.executeAssistantReminderAction) return;
+    setBusyKey(item.id);
+    setError('');
+    setNotice('');
+    try {
+      const result = await window.electronAPI.executeAssistantReminderAction({ reminderId: item.id, action });
+      acceptSnapshot(result.snapshot);
+      if (!result.success) throw new Error(result.error || '提醒操作执行失败');
+      if (result.navigation) {
+        if (!onNavigateSource(result.navigation)) throw new Error('当前布局中没有对应磁贴，请先从添加菜单补充该磁贴');
+        return;
+      }
+      setNotice(action === 'complete' ? '行动已完成，提醒与行动收件箱已同步。' : '已请求打开行动目标。');
+    } catch (executionError: any) {
+      setError(executionError?.message || '提醒操作执行失败');
+    } finally {
+      setBusyKey('');
+    }
+  };
+
   const executeQuickAction = async (action: AssistantQuickActionKey) => {
     if (!window.electronAPI?.executeAssistantQuickAction) return;
     setBusyKey(action);
@@ -140,8 +173,17 @@ function AssistantControlCenter({ snapshot: externalSnapshot, initialFocus, onSn
 
   const agendaTime = useMemo(() => snapshot ? formatAgendaTime(snapshot, now) : null, [snapshot, now]);
   const initialFocusSelector = initialFocus === 'reminders'
-    ? '.assistant-reminder-actions button'
+    ? reminderFocusId
+      ? `[data-reminder-id="${CSS.escape(reminderFocusId)}"] button`
+      : '.assistant-reminder-actions button'
     : '[data-assistant-capture]';
+
+  const navigateNextAgenda = () => {
+    if (!snapshot?.nextAgenda) return;
+    if (!onNavigateSource({ widgetType: 'agenda', sourceId: snapshot.nextAgenda.id })) {
+      setError('当前布局中没有“下一项”磁贴，请先从添加菜单补充该磁贴');
+    }
+  };
 
   return (
     <AppDialog
@@ -155,7 +197,7 @@ function AssistantControlCenter({ snapshot: externalSnapshot, initialFocus, onSn
         <div>
           <span>DESKTOP CONSOLE / ASSISTANT</span>
           <h2 id="assistant-control-title">助手控制中心</h2>
-          <p id="assistant-control-description">把下一步、提醒和常用动作收进一个入口。</p>
+          <p id="assistant-control-description">从记录、提醒到完成与打开目标，集中在一个安全入口。</p>
         </div>
         <button type="button" className="assistant-close-button" aria-label="关闭助手控制中心" onClick={onClose}>×</button>
       </header>
@@ -169,6 +211,7 @@ function AssistantControlCenter({ snapshot: externalSnapshot, initialFocus, onSn
             <span>{snapshot.quietHoursActive ? '当前为静默时段' : '通知可送达'}</span>
             <span>{snapshot.actionCounts.open} 项待处理</span>
             <span>{snapshot.actionCounts.overdue} 项逾期</span>
+            <span>{snapshot.settings.globalShortcut.enabled ? snapshot.settings.globalShortcut.accelerator : '全局入口已关闭'}</span>
           </div>
 
           {(error || notice) && <div className={`assistant-control-message${error ? ' is-error' : ''}`} role={error ? 'alert' : 'status'}>{error || notice}</div>}
@@ -184,6 +227,7 @@ function AssistantControlCenter({ snapshot: externalSnapshot, initialFocus, onSn
                     <strong>{snapshot.nextAgenda.title}</strong>
                     <p>{agendaTime?.range}</p>
                     {(snapshot.nextAgenda.location || snapshot.nextAgenda.teacher) && <small>{[snapshot.nextAgenda.location, snapshot.nextAgenda.teacher].filter(Boolean).join(' · ')}</small>}
+                    <button type="button" className="assistant-source-button" onClick={navigateNextAgenda}>定位日程</button>
                   </div>
                 ) : (
                   <div className="assistant-next-empty"><strong>暂无后续安排</strong><span>课表与手动日程都会汇总到这里。</span></div>
@@ -213,9 +257,11 @@ function AssistantControlCenter({ snapshot: externalSnapshot, initialFocus, onSn
             busyId={busyKey}
             onSnooze={(item) => void mutateReminder(item, 'snooze')}
             onDismiss={(item) => void mutateReminder(item, 'dismiss')}
+            onExecute={(item, action) => void executeReminderAction(item, action)}
           />
 
           {snapshot.warnings.length > 0 && <div className="assistant-control-warnings" role="status"><strong>需要关注</strong><ul>{snapshot.warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul></div>}
+          <AssistantExecutionHistory records={snapshot.executions.recent} />
           <AssistantControlSettings snapshot={snapshot} busy={busyKey === 'settings'} onUpdate={updateSettings} />
         </div>
       )}

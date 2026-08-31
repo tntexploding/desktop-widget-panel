@@ -1,7 +1,7 @@
 {
   "name": "desktop-widget-panel",
   "productName": "DesktopConsole",
-  "version": "0.3.0",
+  "version": "0.5.0",
   "description": "Personal resident desktop assistant for local information aggregation and action workflows.",
   "author": "DesktopConsole Contributors",
   "private": true,

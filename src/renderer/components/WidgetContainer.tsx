@@ -12,6 +12,7 @@ interface Props {
   onRemove: (id: string) => void;
   onSettingsChange: (id: string, settings: WidgetSettings) => void;
   onTitleChange: (id: string, title: string) => void;
+  highlighted?: boolean;
   children: React.ReactNode;
 }
 
@@ -60,7 +61,7 @@ function styleToVars(style?: WidgetStyle): React.CSSProperties {
   return vars as React.CSSProperties;
 }
 
-function WidgetContainer({ config, panelSettings, onRemove, onSettingsChange, onTitleChange, children }: Props) {
+function WidgetContainer({ config, panelSettings, onRemove, onSettingsChange, onTitleChange, highlighted = false, children }: Props) {
   // 图片模式下，如果磁贴没有自定义透明度，使用全局默认
   const effectiveStyle = { ...config.settings?.style };
   if (panelSettings?.bgMode === 'image' && effectiveStyle.bgOpacity === undefined) {
@@ -93,7 +94,15 @@ function WidgetContainer({ config, panelSettings, onRemove, onSettingsChange, on
   const SettingsPanel = settingsPanelRegistry[config.type];
 
   return (
-    <section className="widget-container" style={cssVars} onContextMenu={handleContextMenu} aria-labelledby={`widget-title-${config.id}`}>
+    <section
+      className={`widget-container${highlighted ? ' is-assistant-focused' : ''}`}
+      style={cssVars}
+      onContextMenu={handleContextMenu}
+      aria-labelledby={`widget-title-${config.id}`}
+      data-widget-id={config.id}
+      data-widget-type={config.type}
+      tabIndex={-1}
+    >
       <div className="widget-inner" style={bgImageStyle}>
         <div className="widget-header">
           <span className="widget-title" id={`widget-title-${config.id}`}>{config.title}</span>
