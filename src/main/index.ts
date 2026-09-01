@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ClipboardItem, Tray, Menu, globalShortcut, nativeImage, screen, dialog, clipboard, shell, Notification, protocol } from 'electron';
+import { app, BrowserWindow, ClipboardItem, Tray, Menu, globalShortcut, nativeImage, screen, dialog, clipboard, shell, Notification, protocol, net as electronNet, powerMonitor } from 'electron';
 import * as fs from 'fs';
 
 import * as path from 'path';
@@ -10,6 +10,7 @@ import { AgendaService } from './agenda-service';
 import { AssistantActionService } from './assistant-action-service';
 import { AssistantBriefService } from './assistant-brief-service';
 import { AssistantBriefRelay } from './assistant-brief-relay';
+import { AssistantBriefAutoSync } from './assistant-brief-auto-sync';
 import { AssistantControlService } from './assistant-control-service';
 import type { AssistantReminderNotification } from './assistant-control-service';
 import { AssistantExecutionService } from './assistant-execution-service';
@@ -64,6 +65,8 @@ import type {
   AssistantBriefExportResult,
   AssistantBriefPublishResult,
   AssistantBriefRelayStatus,
+  AssistantBriefAutoSyncMutationResult,
+  AssistantBriefAutoSyncStatus,
   AssistantBriefSnapshotOptions,
   AssistantQuickActionKey,
   AssistantReminderAction,
@@ -147,6 +150,7 @@ let agendaService: AgendaService | null = null;
 let assistantActionService: AssistantActionService | null = null;
 let assistantBriefService: AssistantBriefService | null = null;
 let assistantBriefRelay: AssistantBriefRelay | null = null;
+let assistantBriefAutoSync: AssistantBriefAutoSync | null = null;
 let assistantControlService: AssistantControlService | null = null;
 let assistantExecutionService: AssistantExecutionService | null = null;
 let assistantDeviceService: AssistantDeviceService | null = null;
@@ -247,6 +251,28 @@ function broadcastAssistantBriefRelayStatus(status: AssistantBriefRelayStatus) {
   for (const win of BrowserWindow.getAllWindows()) {
     if (!win.isDestroyed()) win.webContents.send('assistant-brief-relay-status', status);
   }
+}
+
+function broadcastAssistantBriefAutoSyncStatus(status: AssistantBriefAutoSyncStatus) {
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (!win.isDestroyed()) win.webContents.send('assistant-brief-auto-sync-status', status);
+  }
+}
+
+function disabledAssistantBriefAutoSyncStatus(): AssistantBriefAutoSyncStatus {
+  return {
+    enabled: false,
+    paused: false,
+    state: 'disabled',
+    checkIntervalMs: 60000,
+    pauseOnBattery: true,
+    consecutiveFailures: 0,
+    history: [],
+  };
+}
+
+function notifyAssistantBriefAutoSyncEnvironmentChange(): void {
+  assistantBriefAutoSync?.notifyEnvironmentChange();
 }
 
 function broadcastAssistantDeviceRegistry(snapshot: AssistantDeviceRegistrySnapshot) {
@@ -1000,6 +1026,7 @@ app.whenReady().then(async () => {
   assistantActionService.on('snapshot', (snapshot: AssistantActionSnapshot) => {
     broadcastAssistantActionSnapshot(snapshot);
     void assistantControlService?.refresh(new Date(), false);
+    assistantBriefAutoSync?.notifyLocalChange();
   });
   qqRuntimeManager = new QQRuntimeManager(
     loadedPersonalConfig.config.qqRuntime,
@@ -1023,6 +1050,20 @@ app.whenReady().then(async () => {
   );
   assistantBriefRelay.on('status', (status: AssistantBriefRelayStatus) => {
     broadcastAssistantBriefRelayStatus(status);
+  });
+  assistantBriefAutoSync = new AssistantBriefAutoSync(
+    briefRelayConfig?.autoSync,
+    app.getPath('userData'),
+    {
+      getSnapshot: () => assistantBriefService!.getSnapshot({ profile: 'compact' }),
+      publish: (snapshot, signal) => assistantBriefRelay!.publish(snapshot, signal),
+      getRelayStatus: () => assistantBriefRelay!.getStatus(),
+      isNetworkOnline: () => electronNet.isOnline(),
+      isOnBatteryPower: () => powerMonitor.isOnBatteryPower(),
+    },
+  );
+  assistantBriefAutoSync.on('status', (status: AssistantBriefAutoSyncStatus) => {
+    broadcastAssistantBriefAutoSyncStatus(status);
   });
   assistantDeviceService = new AssistantDeviceService(briefRelayConfig);
   assistantDeviceService.on('snapshot', (snapshot: AssistantDeviceRegistrySnapshot) => {
@@ -1061,6 +1102,7 @@ app.whenReady().then(async () => {
   informationAggregationService.on('snapshot', (snapshot: AggregationSnapshot) => {
     broadcastAggregationSnapshot(snapshot);
     buildTrayMenu();
+    assistantBriefAutoSync?.notifyLocalChange();
   });
   qqRuntimeManager.on('status', (status: QQRuntimeStatus) => {
     broadcastQQRuntimeStatus(status);
@@ -1070,6 +1112,10 @@ app.whenReady().then(async () => {
   informationAggregationService.setRuntimeStatus(qqRuntimeManager.getCachedStatus());
   informationAggregationService.start();
   qqRuntimeManager.startMonitoring();
+  powerMonitor.on('resume', notifyAssistantBriefAutoSyncEnvironmentChange);
+  powerMonitor.on('on-ac', notifyAssistantBriefAutoSyncEnvironmentChange);
+  powerMonitor.on('on-battery', notifyAssistantBriefAutoSyncEnvironmentChange);
+  assistantBriefAutoSync.start();
 
   registerStorageHandlers();
   registerPluginHandlers();
@@ -1281,6 +1327,20 @@ app.whenReady().then(async () => {
     return assistantBriefRelay.getStatus();
   });
 
+  ipcMain.handle('assistantBrief:getAutoSyncStatus', (): AssistantBriefAutoSyncStatus => {
+    return assistantBriefAutoSync?.getStatus() || disabledAssistantBriefAutoSyncStatus();
+  });
+
+  ipcMain.handle('assistantBrief:setAutoSyncPaused', async (_event, paused: unknown): Promise<AssistantBriefAutoSyncMutationResult> => {
+    if (!assistantBriefAutoSync) {
+      return { success: false, error: '自动同步服务未初始化', status: disabledAssistantBriefAutoSyncStatus() };
+    }
+    if (typeof paused !== 'boolean') {
+      return { success: false, error: '自动同步暂停参数无效', status: assistantBriefAutoSync.getStatus() };
+    }
+    return assistantBriefAutoSync.setPaused(paused);
+  });
+
   ipcMain.handle('assistantBrief:publish', async (_event, options?: AssistantBriefSnapshotOptions): Promise<AssistantBriefPublishResult> => {
     if (!assistantBriefService || !assistantBriefRelay) {
       const status = assistantBriefRelay?.getStatus() || { enabled: false, configured: false, state: 'disabled' as const, pending: false };
@@ -1288,7 +1348,9 @@ app.whenReady().then(async () => {
     }
     try {
       const snapshot = await assistantBriefService.getSnapshot(options);
-      return assistantBriefRelay.publish(snapshot);
+      const result = await assistantBriefRelay.publish(snapshot);
+      assistantBriefAutoSync?.recordManualPublish(snapshot, result);
+      return result;
     } catch (error: any) {
       return {
         success: false,
@@ -1946,6 +2008,10 @@ app.on('will-quit', () => {
   globalShortcut.unregisterAll();
   informationAggregationService?.stop();
   assistantControlService?.stop();
+  assistantBriefAutoSync?.stop();
+  powerMonitor.removeListener('resume', notifyAssistantBriefAutoSyncEnvironmentChange);
+  powerMonitor.removeListener('on-ac', notifyAssistantBriefAutoSyncEnvironmentChange);
+  powerMonitor.removeListener('on-battery', notifyAssistantBriefAutoSyncEnvironmentChange);
   qqRuntimeManager?.stopMonitoring();
   stopScheduler();
   stopSystemMonitor(true);

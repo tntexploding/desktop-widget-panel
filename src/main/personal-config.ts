@@ -87,6 +87,13 @@ export interface BriefRelayConfig {
   endpoint: string;
   writeToken: string;
   requestTimeoutMs: number;
+  autoSync: BriefRelayAutoSyncConfig;
+}
+
+export interface BriefRelayAutoSyncConfig {
+  enabled: boolean;
+  checkIntervalMs: number;
+  pauseOnBattery: boolean;
 }
 
 export interface PersonalConfig {
@@ -216,6 +223,12 @@ export function validatePersonalConfig(config: PersonalConfig): string[] {
     if (!Number.isFinite(relay.requestTimeoutMs) || relay.requestTimeoutMs < 3000 || relay.requestTimeoutMs > 60000) {
       warnings.push('briefRelay.requestTimeoutMs 必须在 3000–60000 毫秒之间');
     }
+    if (relay.autoSync.enabled
+      && (!Number.isFinite(relay.autoSync.checkIntervalMs)
+        || relay.autoSync.checkIntervalMs < 30000
+        || relay.autoSync.checkIntervalMs > 900000)) {
+      warnings.push('briefRelay.autoSync.checkIntervalMs 必须在 30000–900000 毫秒之间');
+    }
   }
   return warnings;
 }
@@ -229,6 +242,11 @@ export function resolveBriefRelayConfig(config: PersonalConfig): BriefRelayConfi
     endpoint: typeof relay.endpoint === 'string' ? relay.endpoint.trim() : '',
     writeToken: environmentToken || (typeof relay.writeToken === 'string' ? relay.writeToken.trim() : ''),
     requestTimeoutMs: Number(relay.requestTimeoutMs) || 10000,
+    autoSync: {
+      enabled: relay.autoSync?.enabled === true,
+      checkIntervalMs: Number(relay.autoSync?.checkIntervalMs) || 60000,
+      pauseOnBattery: relay.autoSync?.pauseOnBattery !== false,
+    },
   };
 }
 

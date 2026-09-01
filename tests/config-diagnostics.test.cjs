@@ -60,6 +60,7 @@ test('configuration diagnostics are read-only, redacted and actionable', () => {
         endpoint: 'https://brief.example.test/relay',
         writeToken: 'diagnostic-secret-write-token-0123456789',
         requestTimeoutMs: 10000,
+        autoSync: { enabled: true, checkIntervalMs: 60000, pauseOnBattery: true },
       },
     };
     const sourcePath = path.join(dataDir, 'personal-config.json');
@@ -84,8 +85,10 @@ test('configuration diagnostics are read-only, redacted and actionable', () => {
     assert.equal(snapshot.checks.find((check) => check.id === 'aggregation-groups').status, 'warning');
     assert.equal(snapshot.checks.find((check) => check.id === 'relay-endpoint').status, 'pass');
     assert.equal(snapshot.checks.find((check) => check.id === 'relay-write-token').status, 'pass');
+    assert.match(snapshot.checks.find((check) => check.id === 'relay-publish-mode').summary, /有界自动同步已启用/);
     assert.equal(snapshot.config.briefRelay.writeToken, '');
     assert.equal(snapshot.config.briefRelay.writeTokenConfigured, true);
+    assert.deepEqual(snapshot.config.briefRelay.autoSync, { enabled: true, checkIntervalMs: 60000, pauseOnBattery: true });
     assert.equal(JSON.stringify(snapshot).includes('accessToken'), false);
     assert.equal(JSON.stringify(snapshot).includes('diagnostic-secret-write-token'), false);
   } finally {
@@ -115,6 +118,9 @@ test('configuration draft normalization applies safe operating bounds', () => {
   draft.briefRelay.enabled = true;
   draft.briefRelay.endpoint = `https://brief.example.test/${'e'.repeat(3000)}`;
   draft.briefRelay.requestTimeoutMs = 999999;
+  draft.briefRelay.autoSync.enabled = true;
+  draft.briefRelay.autoSync.checkIntervalMs = 9999999;
+  draft.briefRelay.autoSync.pauseOnBattery = false;
   const normalized = normalizePersonalConfigDraft(draft, {
     agenda: {},
     briefRelay: {
@@ -138,6 +144,7 @@ test('configuration draft normalization applies safe operating bounds', () => {
   assert.equal(normalized.briefRelay.endpoint.length, 2048);
   assert.equal(normalized.briefRelay.requestTimeoutMs, 60000);
   assert.equal(normalized.briefRelay.writeToken, 'preserved-write-token-01234567890123456789');
+  assert.deepEqual(normalized.briefRelay.autoSync, { enabled: true, checkIntervalMs: 900000, pauseOnBattery: false });
 });
 
 test('configuration draft reports only a valid relay token as configured', () => {

@@ -61,6 +61,11 @@
     "enabled": false,
     "endpoint": "http://127.0.0.1:8787",
     "writeToken": "",
-    "requestTimeoutMs": 10000
+    "requestTimeoutMs": 10000,
+    "autoSync": {
+      "enabled": false,
+      "checkIntervalMs": 60000,
+      "pauseOnBattery": true
+    }
   }
 }

@@ -150,6 +150,34 @@ test('desktop publisher refuses to send when its durable outbox cannot be writte
   assert.equal(requestCount, 0);
 });
 
+test('desktop publisher accepts an external abort signal and keeps the latest snapshot queued', async (t) => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'desktop-console-publisher-abort-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  let requestStarted;
+  const started = new Promise((resolve) => { requestStarted = resolve; });
+  const relay = new AssistantBriefRelay({
+    enabled: true, endpoint: 'https://brief.example.test', writeToken: WRITE_TOKEN, requestTimeoutMs: 10000,
+  }, directory, {
+    fetchImpl: async (_url, options) => {
+      requestStarted();
+      return new Promise((_resolve, reject) => {
+        options.signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')), { once: true });
+      });
+    },
+  });
+  const controller = new AbortController();
+  const publishing = relay.publish(sampleBrief(), controller.signal);
+  await started;
+  controller.abort();
+  const result = await publishing;
+
+  assert.equal(result.success, false);
+  assert.equal(result.status.state, 'queued');
+  assert.equal(result.status.pending, true);
+  assert.equal(result.error, '发布已取消；快照已保留，可恢复自动同步后重试');
+  assert.equal(result.status.error, undefined);
+});
+
 test('desktop publisher completes a real local relay round trip', async (t) => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'desktop-console-relay-e2e-'));
   const application = createRelayServer({

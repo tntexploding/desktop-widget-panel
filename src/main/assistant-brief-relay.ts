@@ -230,7 +230,7 @@ export class AssistantBriefRelay extends EventEmitter {
     };
   }
 
-  async publish(snapshot: AssistantBriefSnapshot): Promise<AssistantBriefPublishResult> {
+  async publish(snapshot: AssistantBriefSnapshot, externalSignal?: AbortSignal): Promise<AssistantBriefPublishResult> {
     const endpoint = normalizeBriefRelayBaseUrl(this.config?.endpoint);
     if (this.config?.enabled !== true) return this.failure('设备简报中继尚未启用');
     if (!endpoint) return this.failure('设备简报中继地址无效；远程地址必须使用 HTTPS');
@@ -265,6 +265,9 @@ export class AssistantBriefRelay extends EventEmitter {
     this.emitStatus();
     try {
       const controller = new AbortController();
+      const abortFromExternal = () => controller.abort();
+      if (externalSignal?.aborted) controller.abort();
+      else externalSignal?.addEventListener('abort', abortFromExternal, { once: true });
       const timeoutMs = Math.max(3000, Math.min(60000, Math.trunc(this.config.requestTimeoutMs || 10000)));
       const timeout = setTimeout(() => controller.abort(), timeoutMs);
       let response: Response;
@@ -285,6 +288,7 @@ export class AssistantBriefRelay extends EventEmitter {
         responseText = await readBoundedResponseText(response, MAX_RESPONSE_BYTES);
       } finally {
         clearTimeout(timeout);
+        externalSignal?.removeEventListener('abort', abortFromExternal);
       }
 
       let responseBody: unknown = null;
@@ -322,8 +326,16 @@ export class AssistantBriefRelay extends EventEmitter {
         this.state = { ...this.state, error: '发布成功，但本地回执保存失败' };
       }
     } catch (error: any) {
-      publishError = safePublishError(error);
-      this.state = { ...this.state, version: 1, pendingSnapshot: snapshot, error: publishError };
+      const externallyAborted = externalSignal?.aborted === true;
+      publishError = externallyAborted
+        ? '发布已取消；快照已保留，可恢复自动同步后重试'
+        : safePublishError(error);
+      this.state = {
+        ...this.state,
+        version: 1,
+        pendingSnapshot: snapshot,
+        error: externallyAborted ? undefined : publishError,
+      };
       try {
         this.persistState();
       } catch {

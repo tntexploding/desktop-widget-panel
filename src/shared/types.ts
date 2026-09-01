@@ -87,6 +87,9 @@ export interface ElectronAPI {
   getAssistantBriefRelayStatus: () => Promise<AssistantBriefRelayStatus>;
   publishAssistantBriefSnapshot: (options?: AssistantBriefSnapshotOptions) => Promise<AssistantBriefPublishResult>;
   onAssistantBriefRelayStatus: (callback: (data: AssistantBriefRelayStatus) => void) => () => void;
+  getAssistantBriefAutoSyncStatus: () => Promise<AssistantBriefAutoSyncStatus>;
+  setAssistantBriefAutoSyncPaused: (paused: boolean) => Promise<AssistantBriefAutoSyncMutationResult>;
+  onAssistantBriefAutoSyncStatus: (callback: (data: AssistantBriefAutoSyncStatus) => void) => () => void;
   getAssistantDeviceRegistry: () => Promise<AssistantDeviceRegistrySnapshot>;
   registerAssistantDevice: (request: RegisterAssistantDeviceRequest) => Promise<AssistantDeviceMutationResult>;
   reissueAssistantDeviceCredential: (request: ReissueAssistantDeviceCredentialRequest) => Promise<AssistantDeviceMutationResult>;
@@ -572,6 +575,57 @@ export interface AssistantBriefPublishResult {
   status: AssistantBriefRelayStatus;
 }
 
+export type AssistantBriefAutoSyncState =
+  | 'disabled'
+  | 'paused'
+  | 'blocked'
+  | 'idle'
+  | 'checking'
+  | 'syncing'
+  | 'waiting-network'
+  | 'waiting-power'
+  | 'retry-wait';
+
+export type AssistantBriefAutoSyncTrigger = 'startup' | 'schedule' | 'change' | 'retry' | 'manual';
+
+export type AssistantBriefAutoSyncEventResult =
+  | 'published'
+  | 'failed'
+  | 'deferred-network'
+  | 'deferred-power'
+  | 'paused'
+  | 'resumed';
+
+export interface AssistantBriefAutoSyncEvent {
+  at: string;
+  trigger: AssistantBriefAutoSyncTrigger;
+  result: AssistantBriefAutoSyncEventResult;
+  revision?: number;
+  errorCode?: string;
+}
+
+export interface AssistantBriefAutoSyncStatus {
+  enabled: boolean;
+  paused: boolean;
+  state: AssistantBriefAutoSyncState;
+  checkIntervalMs: number;
+  pauseOnBattery: boolean;
+  consecutiveFailures: number;
+  lastCheckAt?: string;
+  lastChangeAt?: string;
+  lastSuccessAt?: string;
+  nextCheckAt?: string;
+  nextRetryAt?: string;
+  lastErrorCode?: string;
+  history: AssistantBriefAutoSyncEvent[];
+}
+
+export interface AssistantBriefAutoSyncMutationResult {
+  success: boolean;
+  error?: string;
+  status: AssistantBriefAutoSyncStatus;
+}
+
 export type AssistantDeviceStatus = 'active' | 'expired' | 'revoked';
 export type AssistantDeviceRegistryState = 'disabled' | 'unconfigured' | 'ready' | 'offline' | 'error';
 
@@ -793,6 +847,11 @@ export interface PersonalConfigDraft {
     writeToken: string;
     writeTokenConfigured: boolean;
     requestTimeoutMs: number;
+    autoSync: {
+      enabled: boolean;
+      checkIntervalMs: number;
+      pauseOnBattery: boolean;
+    };
   };
 }
 

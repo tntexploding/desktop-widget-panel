@@ -135,6 +135,11 @@ export function createPersonalConfigDraft(config: PersonalConfig): PersonalConfi
       writeToken: '',
       writeTokenConfigured: isValidBriefRelayToken(effectiveRelay?.writeToken),
       requestTimeoutMs: relay?.requestTimeoutMs || 10000,
+      autoSync: {
+        enabled: relay?.autoSync?.enabled === true,
+        checkIntervalMs: relay?.autoSync?.checkIntervalMs || 60000,
+        pauseOnBattery: relay?.autoSync?.pauseOnBattery !== false,
+      },
     },
   };
 }
@@ -213,6 +218,11 @@ export function normalizePersonalConfigDraft(draft: PersonalConfigDraft, current
       endpoint: clean(relay?.endpoint, '', 2048),
       writeToken: clean(submittedRelayToken || currentConfig?.briefRelay?.writeToken || '', '', 512),
       requestTimeoutMs: numberValue(relay?.requestTimeoutMs, 10000, 3000, 60000),
+      autoSync: {
+        enabled: relay?.autoSync?.enabled === true,
+        checkIntervalMs: numberValue(relay?.autoSync?.checkIntervalMs, 60000, 30000, 900000),
+        pauseOnBattery: relay?.autoSync?.pauseOnBattery !== false,
+      },
     },
   };
 }
@@ -408,11 +418,15 @@ export function buildConfigurationSnapshot(context: ConfigurationDiagnosticConte
     recommendation: relay?.enabled && !isValidBriefRelayToken(relay.writeToken) ? '填写服务端 BRIEF_RELAY_WRITE_TOKEN 对应的令牌，至少 32 个 Bearer Token 安全字符。' : undefined,
   });
   checks.push({
-    id: 'relay-manual-only',
+    id: 'relay-publish-mode',
     category: 'relay',
     label: '发布触发方式',
     status: relay?.enabled ? 'pass' : 'skipped',
-    summary: relay?.enabled ? '仅在今日简报中手动发布；不会后台自动上传' : '设备简报中继未启用',
+    summary: !relay?.enabled
+      ? '设备简报中继未启用'
+      : relay.autoSync.enabled
+        ? `有界自动同步已启用；每 ${Math.round(relay.autoSync.checkIntervalMs / 1000)} 秒检查一次${relay.autoSync.pauseOnBattery ? '，电池供电时暂停' : ''}`
+        : '仅在今日简报中手动发布；后台自动同步默认关闭',
   });
 
   checks.push(privacyCheck(sourcePathValue, context.userDataPath));
