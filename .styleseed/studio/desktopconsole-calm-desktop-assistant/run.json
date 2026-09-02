@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 2,
+  "id": "desktopconsole-calm-desktop-assistant",
+  "title": "DesktopConsole Calm Desktop Assistant",
+  "createdAt": "2026-09-01T07:49:07.704Z",
+  "updatedAt": "2026-09-01T14:16:49.448Z",
+  "stage": "planned",
+  "surface": "desktop-app",
+  "platform": "electron-windows",
+  "artifactId": null,
+  "manifestPath": null,
+  "methodHash": null,
+  "outputs": {
+    "prototype": null,
+    "recording": null
+  }
+}

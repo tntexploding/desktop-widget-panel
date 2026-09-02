@@ -1,0 +1,54 @@
+{
+  "items": [
+    {
+      "id": "R1",
+      "role": "structure",
+      "source": "src/renderer/App.tsx",
+      "observedAt": "2026-09-01T07:49:07.704Z",
+      "observation": "The current renderer places all primary widgets in one full-screen 24-column responsive grid and exposes grid styling as a persistent canvas concern.",
+      "principle": "Retain geometry, snapping, and persistence as services; replace the dashboard composition with a few independent tile surfaces.",
+      "confidence": "high",
+      "rights": "Project-owned source code; reusable within this repository."
+    },
+    {
+      "id": "R2",
+      "role": "navigation",
+      "source": "src/main/index.ts",
+      "observedAt": "2026-09-01T07:49:07.704Z",
+      "observation": "The main process already owns tray navigation, global shortcuts, multi-display windows, always-on-top behavior, and renderer recovery.",
+      "principle": "Keep operating-system entry points outside tile content and make tray plus keyboard the stable recovery/control plane.",
+      "confidence": "high",
+      "rights": "Project-owned source code; reusable within this repository."
+    },
+    {
+      "id": "R3",
+      "role": "signature",
+      "source": "STYLESEED.md",
+      "observedAt": "2026-09-01T07:49:07.704Z",
+      "observation": "The product brief requires calm eight-hour visibility, local attention escalation, three user-controlled sizes, and no automatic resizing for ordinary events.",
+      "principle": "Make fixed-footprint local attention transfer—not decorative chrome—the recognizable product move.",
+      "confidence": "high",
+      "rights": "User-authored product requirements and project design lock."
+    },
+    {
+      "id": "R4",
+      "role": "motion",
+      "source": "STYLESEED.md",
+      "observedAt": "2026-09-01T07:49:07.704Z",
+      "observation": "Actionable may enter once and then must remain static; Critical cannot flash or breathe; reduced motion must remove transform and scale.",
+      "principle": "Use motion only to explain a state transition, never to maintain urgency or decorate idle state.",
+      "confidence": "high",
+      "rights": "User-authored product requirements and project design lock."
+    },
+    {
+      "id": "R5",
+      "role": "asset-language",
+      "source": "src/renderer/components/WidgetContainer.css",
+      "observedAt": "2026-09-01T07:49:07.704Z",
+      "observation": "The legacy widget shell relies on hard-coded cyan, glows, luminous borders, and decorative corner marks.",
+      "principle": "Remove ornamental sci-fi chrome; use semantic tokens, code-native line icons, typography, and geometry as the complete asset language.",
+      "confidence": "high",
+      "rights": "Project-owned source code used as negative evidence; no external visual assets are copied."
+    }
+  ]
+}

@@ -45,6 +45,14 @@ import {
   saveDesktopRuntimeSettings,
 } from './desktop-runtime';
 import {
+  DEFAULT_ASSISTANT_TILE_PREFERENCES,
+  resizeAssistantTileBounds,
+  restoreAssistantTileBounds,
+  loadAssistantTilePreferences,
+  saveAssistantTilePreferences,
+  snapAssistantTileBounds,
+} from './assistant-tile-state';
+import {
   APP_RENDERER_HOST,
   APP_RENDERER_SCHEME,
   isRecord,
@@ -60,6 +68,10 @@ import type {
   AssistantActionSnapshot,
   AssistantActionSnapshotOptions,
   AssistantActionTargetOpenResult,
+  AssistantThemeMode,
+  AssistantTilePreferences,
+  AssistantTileSize,
+  AssistantTileSnapshot,
   AssistantCenterOpenRequest,
   AssistantControlSnapshot,
   AssistantBriefExportResult,
@@ -160,6 +172,7 @@ let loadedPersonalConfig: LoadedPersonalConfig | null = null;
 let personalConfigRestartRequired = false;
 let qqBridgeRunning = false;
 let desktopRuntimeSettings: DesktopRuntimeSettings = { ...DEFAULT_DESKTOP_RUNTIME_SETTINGS };
+let assistantTilePreferences: AssistantTilePreferences = structuredClone(DEFAULT_ASSISTANT_TILE_PREFERENCES);
 let desktopRuntimeSession: DesktopRuntimeSession | null = null;
 let desktopRuntimeWarnings: string[] = [];
 let previousRuntimeExit: DesktopRuntimeSnapshot['session']['previousExit'] = 'first-run';
@@ -173,6 +186,8 @@ const AUTOMATIC_BACKUP_INITIAL_DELAY_MS = 5_000;
 const AUTOMATIC_BACKUP_CHECK_INTERVAL_MS = 60 * 60 * 1000;
 const closingDisplayIds = new Set<number>();
 const rendererRecoveryAttempts = new Map<number, number[]>();
+const assistantTileMoveTimers = new Map<number, NodeJS.Timeout>();
+const assistantTileApplyingBounds = new Set<number>();
 // 记录哪些显示器被选中（用 display.id）
 let activeDisplayIds: Set<number> = new Set();
 
@@ -468,7 +483,10 @@ function scheduleAutomaticBackup(delayMs = AUTOMATIC_BACKUP_INITIAL_DELAY_MS): v
 function openRuntimeCenter(): void {
   showPanels();
   const target = [...windows.values()].find((win) => !win.isDestroyed() && win.isVisible());
-  if (target) target.webContents.send('desktop-runtime-open-center');
+  if (target) {
+    setAssistantTileSizeForWindow(target, 'expanded');
+    target.webContents.send('desktop-runtime-open-center');
+  }
 }
 
 function openAssistantCenter(
@@ -478,6 +496,7 @@ function openAssistantCenter(
   showPanels();
   const target = [...windows.values()].find((win) => !win.isDestroyed() && win.isVisible());
   if (!target) return;
+  setAssistantTileSizeForWindow(target, 'expanded');
   const send = () => {
     if (!target.isDestroyed()) target.webContents.send('assistant-control-open-center', { focus, reminderId });
   };
@@ -721,21 +740,133 @@ function recordRendererFailure(displayId: number): boolean {
   return attempts.length <= 2;
 }
 
+function assistantTileDisplayIdForWindow(target: BrowserWindow): number {
+  for (const [displayId, candidate] of windows.entries()) {
+    if (candidate === target) return displayId;
+  }
+  return screen.getDisplayMatching(target.getBounds()).id;
+}
+
+function assistantTilePlacement(displayId: number) {
+  return assistantTilePreferences.placements[String(displayId)];
+}
+
+function buildAssistantTileSnapshot(displayId: number): AssistantTileSnapshot {
+  return {
+    schemaVersion: 1,
+    displayId,
+    size: assistantTilePlacement(displayId)?.size || 'compact',
+    theme: assistantTilePreferences.theme,
+  };
+}
+
+function persistAssistantTilePlacement(
+  displayId: number,
+  bounds: Electron.Rectangle,
+  size = assistantTilePlacement(displayId)?.size || 'compact',
+): void {
+  assistantTilePreferences = {
+    ...assistantTilePreferences,
+    placements: {
+      ...assistantTilePreferences.placements,
+      [String(displayId)]: { size, x: bounds.x, y: bounds.y },
+    },
+  };
+  try {
+    assistantTilePreferences = saveAssistantTilePreferences(app.getPath('userData'), assistantTilePreferences);
+  } catch (error: any) {
+    logAppEvent('error', 'Assistant tile placement could not be persisted', {
+      displayId,
+      message: error?.message || 'unknown error',
+    });
+  }
+}
+
+function broadcastAssistantTileSnapshots(): void {
+  for (const [displayId, win] of windows.entries()) {
+    if (!win.isDestroyed()) win.webContents.send('assistant-tile-snapshot', buildAssistantTileSnapshot(displayId));
+  }
+}
+
+function applyAssistantTileBounds(
+  target: BrowserWindow,
+  displayId: number,
+  bounds: Electron.Rectangle,
+): void {
+  assistantTileApplyingBounds.add(displayId);
+  try {
+    target.setBounds(bounds, false);
+  } finally {
+    assistantTileApplyingBounds.delete(displayId);
+  }
+}
+
+function setAssistantTileSizeForWindow(target: BrowserWindow, size: AssistantTileSize): AssistantTileSnapshot {
+  const displayId = assistantTileDisplayIdForWindow(target);
+  const display = screen.getAllDisplays().find((candidate) => candidate.id === displayId)
+    || screen.getDisplayMatching(target.getBounds());
+  const nextBounds = resizeAssistantTileBounds(target.getBounds(), size, display.workArea);
+  applyAssistantTileBounds(target, displayId, nextBounds);
+  persistAssistantTilePlacement(displayId, nextBounds, size);
+  const snapshot = buildAssistantTileSnapshot(displayId);
+  if (!target.isDestroyed()) target.webContents.send('assistant-tile-snapshot', snapshot);
+  return snapshot;
+}
+
+function fitAssistantTileWindowToDisplay(display: Electron.Display): void {
+  const target = windows.get(display.id);
+  if (!target || target.isDestroyed()) return;
+  const size = assistantTilePlacement(display.id)?.size || 'compact';
+  const nextBounds = resizeAssistantTileBounds(target.getBounds(), size, display.workArea);
+  applyAssistantTileBounds(target, display.id, nextBounds);
+  persistAssistantTilePlacement(display.id, nextBounds, size);
+}
+
+function updateAssistantTileFromRenderer(
+  target: BrowserWindow,
+  value: unknown,
+): AssistantTileSnapshot {
+  if (!isRecord(value) || !jsonByteLengthWithin(value, 4 * 1024)) {
+    throw new Error('磁贴设置补丁无效或超过 4 KB 限制');
+  }
+  const displayId = assistantTileDisplayIdForWindow(target);
+  const allowedSizes = new Set<AssistantTileSize>(['collapsed', 'compact', 'expanded']);
+  const allowedThemes = new Set<AssistantThemeMode>(['system', 'light', 'dark']);
+  if (value.size !== undefined && !allowedSizes.has(value.size as AssistantTileSize)) {
+    throw new Error('未知的磁贴尺寸');
+  }
+  if (value.theme !== undefined && !allowedThemes.has(value.theme as AssistantThemeMode)) {
+    throw new Error('未知的主题模式');
+  }
+
+  if (value.theme !== undefined) {
+    const nextPreferences: AssistantTilePreferences = {
+      ...assistantTilePreferences,
+      theme: value.theme as AssistantThemeMode,
+    };
+    assistantTilePreferences = saveAssistantTilePreferences(app.getPath('userData'), nextPreferences);
+    broadcastAssistantTileSnapshots();
+  }
+  if (value.size !== undefined) return setAssistantTileSizeForWindow(target, value.size as AssistantTileSize);
+  return buildAssistantTileSnapshot(displayId);
+}
+
 function createWindowForDisplay(display: Electron.Display, show = !shouldStartHidden) {
   // 如果该显示器已有窗口，跳过
   if (windows.has(display.id)) return;
 
-  const { x, y, width, height } = display.bounds;
+  const initialBounds = restoreAssistantTileBounds(assistantTilePlacement(display.id), display.workArea);
 
   const win = new BrowserWindow({
-    x,
-    y,
-    width,
-    height,
+    ...initialBounds,
     transparent: true,
     frame: false,
     show,
     skipTaskbar: true,
+    resizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    hasShadow: true,
     backgroundColor: '#00000000',
     webPreferences: {
       preload: path.join(__dirname, '../preload/index.js'),
@@ -792,6 +923,24 @@ function createWindowForDisplay(display: Electron.Display, show = !shouldStartHi
 
   win.setAlwaysOnTop(isOnTop, isOnTop ? 'floating' : undefined as any);
 
+  win.on('moved', () => {
+    if (assistantTileApplyingBounds.has(display.id)) return;
+    const existingTimer = assistantTileMoveTimers.get(display.id);
+    if (existingTimer) clearTimeout(existingTimer);
+    assistantTileMoveTimers.set(display.id, setTimeout(() => {
+      assistantTileMoveTimers.delete(display.id);
+      if (win.isDestroyed()) return;
+      const currentDisplay = screen.getAllDisplays().find((candidate) => candidate.id === display.id);
+      if (!currentDisplay) return;
+      const snappedBounds = snapAssistantTileBounds(win.getBounds(), currentDisplay.workArea);
+      const currentBounds = win.getBounds();
+      if (snappedBounds.x !== currentBounds.x || snappedBounds.y !== currentBounds.y) {
+        applyAssistantTileBounds(win, display.id, snappedBounds);
+      }
+      persistAssistantTilePlacement(display.id, snappedBounds);
+    }, 120));
+  });
+
   win.on('close', (event) => {
     if (!isQuitting && !closingDisplayIds.has(display.id) && desktopRuntimeSettings.closeToTray) {
       event.preventDefault();
@@ -807,6 +956,10 @@ function createWindowForDisplay(display: Electron.Display, show = !shouldStartHi
   });
 
   win.on('closed', () => {
+    const moveTimer = assistantTileMoveTimers.get(display.id);
+    if (moveTimer) clearTimeout(moveTimer);
+    assistantTileMoveTimers.delete(display.id);
+    assistantTileApplyingBounds.delete(display.id);
     closingDisplayIds.delete(display.id);
     rendererRecoveryAttempts.delete(display.id);
     windows.delete(display.id);
@@ -993,6 +1146,9 @@ app.whenReady().then(async () => {
   const loadedRuntime = loadDesktopRuntimeSettings(userDataPath);
   desktopRuntimeSettings = loadedRuntime.settings;
   desktopRuntimeWarnings = [...loadedRuntime.warnings];
+  const loadedTilePreferences = loadAssistantTilePreferences(userDataPath);
+  assistantTilePreferences = loadedTilePreferences.preferences;
+  desktopRuntimeWarnings.push(...loadedTilePreferences.warnings);
   try {
     const session = beginDesktopRuntimeSession(userDataPath, app.getVersion());
     desktopRuntimeSession = session.current;
@@ -1118,6 +1274,18 @@ app.whenReady().then(async () => {
   assistantBriefAutoSync.start();
 
   registerStorageHandlers();
+
+  ipcMain.handle('assistantTile:getSnapshot', (event) => {
+    const target = BrowserWindow.fromWebContents(event.sender);
+    if (!target) throw new Error('找不到磁贴窗口');
+    return buildAssistantTileSnapshot(assistantTileDisplayIdForWindow(target));
+  });
+
+  ipcMain.handle('assistantTile:update', (event, patch: unknown) => {
+    const target = BrowserWindow.fromWebContents(event.sender);
+    if (!target) throw new Error('找不到磁贴窗口');
+    return updateAssistantTileFromRenderer(target, patch);
+  });
   registerPluginHandlers();
 
   ipcMain.handle('desktopRuntime:getSnapshot', () => buildDesktopRuntimeSnapshot());
@@ -1988,6 +2156,10 @@ app.whenReady().then(async () => {
   screen.on('display-removed', (_, display) => {
     activeDisplayIds.delete(display.id);
     removeWindowForDisplay(display.id);
+    buildTrayMenu();
+  });
+  screen.on('display-metrics-changed', (_event, display) => {
+    fitAssistantTileWindowToDisplay(display);
     buildTrayMenu();
   });
 });

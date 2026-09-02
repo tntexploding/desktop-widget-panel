@@ -1,0 +1,87 @@
+{
+  "schemaVersion": 1,
+  "id": "attention-spine",
+  "target": {
+    "kind": "component",
+    "locator": "src/renderer/assistant-tile/ScheduleTile.tsx"
+  },
+  "selection": {
+    "grammar": "consumer-service",
+    "adapter": "product-ui",
+    "domain": "ai-assistant",
+    "page": "detail",
+    "recipe": "calm-consumer",
+    "palette": "quiet-mineral",
+    "profile": "minimal-mono",
+    "fallback": "consumer-service"
+  },
+  "decisions": {
+    "primaryDecision": "Understand the next attention-worthy schedule event without interrupting the current desktop task.",
+    "primaryAction": "Expand the schedule tile or act on a due reminder.",
+    "signatureMove": "A four-pixel attention spine carries semantic state; Actionable plays one entry transition and then remains still."
+  },
+  "implementation": {
+    "sourceRoots": [
+      "src/renderer/App.tsx",
+      "src/renderer/App.css",
+      "src/renderer/assistant-tile"
+    ],
+    "tokenFiles": [
+      "src/renderer/assistant-tile/theme.css"
+    ]
+  },
+  "validation": {
+    "scoreFloor": 85,
+    "requiredRenders": [
+      {
+        "id": "collapsed-dormant",
+        "state": "empty",
+        "viewport": {
+          "width": 48,
+          "height": 48
+        }
+      },
+      {
+        "id": "compact-aware",
+        "state": "loaded",
+        "viewport": {
+          "width": 320,
+          "height": 112
+        }
+      },
+      {
+        "id": "compact-actionable",
+        "state": "focused",
+        "viewport": {
+          "width": 320,
+          "height": 112
+        }
+      },
+      {
+        "id": "expanded-critical",
+        "state": "error",
+        "viewport": {
+          "width": 400,
+          "height": 520
+        }
+      },
+      {
+        "id": "expanded-reduced-motion",
+        "state": "reduced-motion",
+        "viewport": {
+          "width": 400,
+          "height": 520
+        }
+      }
+    ],
+    "temporal": {
+      "required": true,
+      "scenarios": [
+        "surface-actionable-event",
+        "collapse-and-restore",
+        "resolve-attention"
+      ]
+    },
+    "humanAcceptance": false
+  }
+}

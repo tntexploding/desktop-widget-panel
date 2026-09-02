@@ -1,6 +1,10 @@
 // ElectronAPI 完整类型（与 preload/index.ts 一一对应）
 export interface ElectronAPI {
   platform: string;
+  // Attention Spine 原生磁贴窗口
+  getAssistantTileSnapshot: () => Promise<AssistantTileSnapshot>;
+  updateAssistantTile: (patch: AssistantTileUpdateRequest) => Promise<AssistantTileSnapshot>;
+  onAssistantTileSnapshot: (callback: (data: AssistantTileSnapshot) => void) => () => void;
   // 桌面常驻运行与运维
   getDesktopRuntimeSnapshot: () => Promise<DesktopRuntimeSnapshot>;
   updateDesktopRuntimeSettings: (patch: Partial<DesktopRuntimeSettings>) => Promise<DesktopRuntimeUpdateResult>;
@@ -114,6 +118,33 @@ export interface ElectronAPI {
   runAggregationSimulation: (request: AggregationSimulationRequest) => Promise<AggregationSimulationResult>;
   importAggregationSimulationSource: () => Promise<AggregationSimulationImportResult>;
   exportAggregationSimulation: (data: AggregationSimulationExport) => Promise<AggregationSimulationExportResult>;
+}
+
+export type AssistantTileSize = 'collapsed' | 'compact' | 'expanded';
+export type AssistantThemeMode = 'system' | 'light' | 'dark';
+
+export interface AssistantTilePlacement {
+  size: AssistantTileSize;
+  x: number;
+  y: number;
+}
+
+export interface AssistantTilePreferences {
+  schemaVersion: 1;
+  theme: AssistantThemeMode;
+  placements: Record<string, AssistantTilePlacement>;
+}
+
+export interface AssistantTileSnapshot {
+  schemaVersion: 1;
+  displayId: number;
+  size: AssistantTileSize;
+  theme: AssistantThemeMode;
+}
+
+export interface AssistantTileUpdateRequest {
+  size?: AssistantTileSize;
+  theme?: AssistantThemeMode;
 }
 
 export interface DesktopRuntimeSettings {

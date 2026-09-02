@@ -1,0 +1,41 @@
+{
+  "inspectionMethod": "Playwright CLI at exact Electron DIP viewports, followed by original-resolution pixel inspection with Codex view_image.",
+  "renders": [
+    {
+      "id": "collapsed-dormant",
+      "state": "empty",
+      "viewport": { "width": 48, "height": 48 },
+      "path": ".styleseed/reviews/renders/collapsed-dormant.png",
+      "result": "pass"
+    },
+    {
+      "id": "compact-aware",
+      "state": "loaded",
+      "viewport": { "width": 320, "height": 112 },
+      "path": ".styleseed/reviews/renders/compact-aware.png",
+      "result": "pass"
+    },
+    {
+      "id": "compact-actionable",
+      "state": "focused",
+      "viewport": { "width": 320, "height": 112 },
+      "path": ".styleseed/reviews/renders/compact-actionable-focused.png",
+      "result": "pass"
+    },
+    {
+      "id": "expanded-critical",
+      "state": "error",
+      "viewport": { "width": 400, "height": 520 },
+      "path": ".styleseed/reviews/renders/expanded-critical.png",
+      "result": "pass"
+    },
+    {
+      "id": "expanded-reduced-motion",
+      "state": "reduced-motion",
+      "viewport": { "width": 400, "height": 520 },
+      "path": ".styleseed/reviews/renders/expanded-reduced-motion.png",
+      "result": "pass"
+    }
+  ],
+  "findings": []
+}

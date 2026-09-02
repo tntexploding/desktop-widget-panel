@@ -1,0 +1,67 @@
+{
+  "directions": [
+    {
+      "id": "native",
+      "lane": "native",
+      "name": "Quiet Windows Utility",
+      "promise": "A familiar Windows utility that remains almost invisible until the next useful action.",
+      "grammar": "consumer-service",
+      "recipe": "calm-consumer",
+      "palette": "quiet-mineral",
+      "composition": "Independent edge-snapped tile windows use a compact horizontal hierarchy; expanded detail grows inward from the anchored edge without affecting neighboring tiles.",
+      "navigationChrome": "The system tray is the control plane, while local context menus and configurable shortcuts expose secondary functions and recovery.",
+      "typeAndMaterial": "System typography, quiet mineral surfaces, restrained borders, and platform-familiar menus and controls.",
+      "assetDirection": "No generated imagery; use code-native line icons and operating-system materials only.",
+      "motionDirection": "Silk-restrained fades and direct geometry with no overshoot; reduced motion swaps state directly.",
+      "signatureMove": "An edge-aware three-size toggle always preserves the tile's logical monitor anchor.",
+      "tradeoffs": [
+        "Lowest learning cost and implementation risk.",
+        "Has the least distinctive product identity of the three directions."
+      ],
+      "cost": "low",
+      "risk": "low"
+    },
+    {
+      "id": "signature",
+      "lane": "signature",
+      "name": "Attention Spine",
+      "promise": "A calm tile whose thin attention spine makes urgency legible without turning the desktop into a dashboard.",
+      "grammar": "consumer-service",
+      "recipe": "calm-consumer",
+      "palette": "quiet-mineral",
+      "composition": "Independent tiles share a precise leading spine; content aligns to it and focused detail unfolds inward without moving neighboring tiles.",
+      "navigationChrome": "Tray and shortcuts remain global; each tile exposes a compact local action rail only while focused.",
+      "typeAndMaterial": "System text gains a restrained editorial time-and-priority column, with low-chroma mineral surfaces and one-pixel tonal separators.",
+      "assetDirection": "No raster media; a custom code-native icon set and state-spine geometry carry product identity.",
+      "motionDirection": "The state marker travels once into the exact local action row and then becomes static; reduced motion swaps state instantly.",
+      "signatureMove": "Attention transfer moves emphasis from the spine to the exact action without changing the tile footprint.",
+      "tradeoffs": [
+        "Creates stronger identity and clearer consistency across tile types.",
+        "Requires a new shared tile primitive and careful focus choreography."
+      ],
+      "cost": "medium",
+      "risk": "medium"
+    },
+    {
+      "id": "experimental",
+      "lane": "experimental",
+      "name": "Desktop Margin",
+      "promise": "A quiet desktop margin where a few assistants dock as notches and open into a readable side sheet.",
+      "grammar": "editorial-reading",
+      "recipe": "editorial-authority",
+      "palette": "quiet-mineral",
+      "composition": "A narrow per-display edge rail owns collapsed tiles; compact tiles project inward while expanded content becomes a page-like margin.",
+      "navigationChrome": "The margin provides source cycling and spatial memory; the tray remains the recovery and settings entry point.",
+      "typeAndMaterial": "A stronger typographic rhythm, time-aligned rows, paper-mineral surfaces, and almost no card chrome.",
+      "assetDirection": "No generated imagery; code-native ticks, dividers, and typography create the spatial language.",
+      "motionDirection": "One restrained rail-to-sheet continuity transition explains origin; direct manipulation stays immediate and reduced motion swaps instantly.",
+      "signatureMove": "The edge notch remains visible while detail opens, preserving spatial origin across displays.",
+      "tradeoffs": [
+        "Offers the clearest spatial memory and most distinctive silhouette.",
+        "Adds substantial mixed-DPI, hit-testing, z-order, and per-display rail complexity."
+      ],
+      "cost": "high",
+      "risk": "high"
+    }
+  ]
+}

@@ -8,6 +8,8 @@ import type {
   AssistantCenterOpenRequest,
   AssistantControlSnapshot,
   AssistantQuickActionKey,
+  AssistantTileSnapshot,
+  AssistantTileUpdateRequest,
   AssistantReminderActionRequest,
   AssistantReminderSnoozeRequest,
   AssistantDeviceRegistrySnapshot,
@@ -26,6 +28,10 @@ function subscribe(channel: string, callback: (data: any) => void) {
 
 contextBridge.exposeInMainWorld('electronAPI', {
   platform: process.platform,
+  // Attention Spine 原生磁贴窗口
+  getAssistantTileSnapshot: () => ipcRenderer.invoke('assistantTile:getSnapshot'),
+  updateAssistantTile: (patch: AssistantTileUpdateRequest) => ipcRenderer.invoke('assistantTile:update', patch),
+  onAssistantTileSnapshot: (callback: (data: AssistantTileSnapshot) => void) => subscribe('assistant-tile-snapshot', callback),
   // 桌面常驻运行与运维
   getDesktopRuntimeSnapshot: () => ipcRenderer.invoke('desktopRuntime:getSnapshot'),
   updateDesktopRuntimeSettings: (patch: any) => ipcRenderer.invoke('desktopRuntime:updateSettings', patch),

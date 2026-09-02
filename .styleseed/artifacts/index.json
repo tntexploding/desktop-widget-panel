@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "artifacts": [
+    {
+      "id": "attention-spine",
+      "config": "attention-spine.json"
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "applicability": "required",
+  "scenarios": [
+    {
+      "id": "surface-actionable-event",
+      "result": "pass",
+      "evidence": "Actionable changes only the attention spine, icon and local label; its entrance animation has one iteration and then remains static."
+    },
+    {
+      "id": "collapse-and-restore",
+      "result": "pass",
+      "evidence": "Three explicit size controls are keyboard reachable; native DIP resize, edge anchoring, 8-DIP snapping and restored placement are covered by assistant-tile-state tests."
+    },
+    {
+      "id": "resolve-attention",
+      "result": "pass",
+      "evidence": "Snooze, dismiss and mute controls use existing assistant-control IPC; feedback is local and no looping completion animation is introduced."
+    }
+  ]
+}

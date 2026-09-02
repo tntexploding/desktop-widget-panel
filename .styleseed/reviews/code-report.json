@@ -1,0 +1,20 @@
+{
+  "score": 97,
+  "categories": {
+    "colorDiscipline": { "score": 16, "maximum": 16 },
+    "hierarchyAndTypography": { "score": 15, "maximum": 16 },
+    "layoutAndRhythm": { "score": 12, "maximum": 12 },
+    "cardsAndElevation": { "score": 9, "maximum": 10 },
+    "statesAndAccessibility": { "score": 18, "maximum": 18 },
+    "motionAndInteraction": { "score": 6, "maximum": 6 },
+    "coherence": { "score": 12, "maximum": 12 },
+    "distinctiveness": { "score": 9, "maximum": 10 }
+  },
+  "evidence": [
+    "Light and dark semantic tokens use one quiet mineral accent and neutral normal states in src/renderer/assistant-tile/theme.css.",
+    "The four-pixel Attention Spine is the single state signature; Critical also includes icon and text in src/renderer/assistant-tile/ScheduleTile.tsx.",
+    "Empty, loading, error, actionable, focused, keyboard, screen-reader, and reduced-motion paths are implemented.",
+    "StyleSeed deterministic scan styleseed-check-v1 returned zero findings."
+  ],
+  "reviewer": "Codex"
+}

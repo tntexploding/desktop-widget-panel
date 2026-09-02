@@ -1,303 +1,48 @@
-
-
-*, *::before, *::after {
-  margin: 0;
-  padding: 0;
+*,
+*::before,
+*::after {
   box-sizing: border-box;
 }
 
-html, body, #root {
-  margin: 0;
-  padding: 0;
+html,
+body,
+#root {
   width: 100%;
   height: 100%;
+  margin: 0;
   overflow: hidden;
-}
-
-/* 全局统一细滚动条 */
-::-webkit-scrollbar {
-  width: 3px;
-  height: 3px;
-}
-
-::-webkit-scrollbar-track {
   background: transparent;
 }
 
-::-webkit-scrollbar-thumb {
-  background: rgba(0, 150, 255, 0.15);
-  border-radius: 2px;
+body,
+button,
+input,
+select,
+textarea {
+  font-family: Inter, "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", sans-serif;
 }
 
-::-webkit-scrollbar-thumb:hover {
-  background: rgba(0, 150, 255, 0.3);
+body {
+  color: var(--tile-text);
+  font-size: 14px;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
 }
 
-.app {
-  width: 100vw;
-  height: 100vh;
-  padding: 0;
-  overflow: hidden;
-  font-family: 'Microsoft YaHei', sans-serif;
-  /* 背景由 App.tsx 动态设置 */
-  position: relative;
+button,
+input,
+select,
+textarea {
+  color: inherit;
 }
 
-.grid-bg {
-  position: absolute;
-  top: 0;
-  left: 0;
+button {
+  cursor: default;
+}
+
+.assistant-app {
   width: 100%;
   height: 100%;
-  pointer-events: none;
-  z-index: 0;
-  will-change: auto;
-}
-
-.grid-container {
-  width: 100%;
-  height: 100%;
-  margin: 0;
   padding: 0;
-  position: relative;
-  z-index: 1;
-  -webkit-user-select: none;
-  user-select: none;
-}
-
-/* react-grid-layout 拖拽占位符 */
-.react-grid-placeholder {
-  background: rgba(0, 180, 255, 0.1) !important;
-  border: 1px dashed rgba(0, 180, 255, 0.4) !important;
-  border-radius: 2px !important;
-}
-
-/* 调整大小手柄 */
-.react-resizable-handle {
-  background: none !important;
-}
-
-.react-resizable-handle::after {
-  border-color: rgba(0, 180, 255, 0.4) !important;
-  width: 10px !important;
-  height: 10px !important;
-  right: 4px !important;
-  bottom: 4px !important;
-}
-
-.react-resizable-handle:hover::after {
-  border-color: #00b4ff !important;
-  filter: drop-shadow(0 0 4px rgba(0, 180, 255, 0.5));
-}
-
-/* 添加磁贴区域 */
-.add-widget-area {
-  position: fixed;
-  bottom: 20px;
-  right: 20px;
-  z-index: 100;
-}
-
-.runtime-entry-area {
-  position: fixed;
-  right: 68px;
-  bottom: 20px;
-  z-index: 100;
-}
-
-.assistant-entry-area {
-  position: fixed;
-  right: 128px;
-  bottom: 20px;
-  z-index: 100;
-}
-
-.assistant-entry-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  min-width: 58px;
-  height: 40px;
-  padding: 0 10px;
-  border: 1px solid rgba(0, 180, 255, 0.42);
-  border-left: 3px solid #18d1ff;
-  border-radius: 2px;
-  background: rgba(0, 25, 42, 0.94);
-  color: #b6e8f8;
-  font-family: 'Microsoft YaHei', sans-serif;
-  font-size: 11px;
-  letter-spacing: 0.08em;
-  cursor: pointer;
-}
-
-.assistant-entry-btn strong {
-  display: grid;
-  place-items: center;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 4px;
-  background: rgba(24, 209, 255, 0.16);
-  color: #76e4ff;
-  font-family: Consolas, monospace;
-  font-size: 9px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-
-.assistant-entry-btn:hover,
-.assistant-entry-btn.has-due {
-  border-color: #18d1ff;
-  background: rgba(0, 78, 112, 0.86);
-  color: #f0fbff;
-}
-
-.assistant-entry-btn.has-due strong {
-  background: #18d1ff;
-  color: #041019;
-}
-
-.runtime-entry-btn {
-  min-width: 52px;
-  height: 40px;
-  padding: 0 10px;
-  border: 1px solid rgba(0, 180, 255, 0.32);
-  border-radius: 2px;
-  background: rgba(0, 20, 40, 0.88);
-  color: #6aacce;
-  font-family: 'Microsoft YaHei', sans-serif;
-  font-size: 11px;
-  letter-spacing: 0.08em;
-  cursor: pointer;
-}
-
-.runtime-entry-btn:hover {
-  border-color: #00b4ff;
-  background: rgba(0, 78, 112, 0.72);
-  color: #d9f5ff;
-}
-
-.assistant-entry-btn:focus-visible,
-.runtime-entry-btn:focus-visible,
-.add-btn:focus-visible {
-  outline: 2px solid #18d1ff;
-  outline-offset: 2px;
-}
-
-.runtime-recovery-banner {
-  position: fixed;
-  top: 16px;
-  left: 50%;
-  z-index: 150;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  max-width: min(720px, calc(100vw - 32px));
-  min-height: 40px;
-  padding: 7px 8px 7px 13px;
-  transform: translateX(-50%);
-  border: 1px solid rgba(239, 174, 87, 0.58);
-  border-left-width: 3px;
-  background: rgba(31, 24, 16, 0.96);
-  box-shadow: 0 10px 32px rgba(0, 0, 0, 0.42);
-  color: #d9c4a4;
-  font-size: 11px;
-}
-
-.runtime-recovery-banner span {
-  min-width: 0;
-  line-height: 1.5;
-}
-
-.runtime-recovery-banner strong {
-  color: #ffd18f;
-}
-
-.runtime-recovery-banner button {
-  flex: 0 0 auto;
-  min-height: 26px;
-  padding: 3px 8px;
-  border: 1px solid rgba(235, 178, 100, 0.32);
-  background: rgba(83, 57, 25, 0.62);
-  color: #e9c896;
-  font-family: inherit;
-  font-size: 10px;
-  cursor: pointer;
-}
-
-.runtime-recovery-banner button:last-child {
-  width: 26px;
-  padding: 0;
-  font-size: 16px;
-}
-
-.runtime-recovery-banner button:hover {
-  border-color: #f0bc76;
-  color: #fff4df;
-}
-
-.add-btn {
-  width: 40px;
-  height: 40px;
-  border-radius: 4px;
-  border: 1px solid rgba(0, 180, 255, 0.4);
-  background: rgba(0, 20, 40, 0.8);
-  color: #00b4ff;
-  font-size: 22px;
-  cursor: pointer;
-  transition: all 0.2s;
-}
-
-.add-btn:hover {
-  background: rgba(0, 180, 255, 0.15);
-  border-color: #00b4ff;
-  box-shadow: 0 0 12px rgba(0, 180, 255, 0.3);
-}
-
-.add-menu {
-  position: absolute;
-  bottom: 50px;
-  right: 0;
-  background: rgba(0, 15, 30, 0.95);
-  border: 1px solid rgba(0, 180, 255, 0.3);
-  border-radius: 4px;
-  padding: 4px;
-  min-width: 130px;
-}
-
-.add-menu-item {
-  display: block;
-  width: 100%;
-  padding: 8px 12px;
-  border: none;
-  background: none;
-  color: #8ec8e8;
-  font-size: 13px;
-  font-family: 'Microsoft YaHei', sans-serif;
-  text-align: left;
-  cursor: pointer;
-  border-radius: 2px;
-}
-
-.add-menu-item:hover {
-  background: rgba(0, 180, 255, 0.1);
-  color: #00b4ff;
-}
-
-button:focus-visible,
-input:focus-visible,
-select:focus-visible,
-textarea:focus-visible,
-[tabindex]:focus-visible {
-  outline: 2px solid #8ed5f4;
-  outline-offset: 2px;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
-    scroll-behavior: auto !important;
-    transition-duration: 0.01ms !important;
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-  }
 }

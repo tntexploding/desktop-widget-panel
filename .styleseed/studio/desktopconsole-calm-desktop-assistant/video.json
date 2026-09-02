@@ -1,0 +1,41 @@
+{
+  "mode": "prototype-first",
+  "shots": [
+    {
+      "id": "V1",
+      "sourceType": "prototype-recording",
+      "scene": "surface-actionable-event",
+      "durationMs": 2400,
+      "source": null,
+      "status": "planned",
+      "notes": "Record a real compact Dormant-to-Actionable transition and hold long enough to prove the tile becomes static."
+    },
+    {
+      "id": "V2",
+      "sourceType": "prototype-recording",
+      "scene": "open-focused-detail",
+      "durationMs": 2600,
+      "source": null,
+      "status": "planned",
+      "notes": "Record keyboard activation, inward expansion, focus arrival, Escape, and focus restoration on the real prototype."
+    },
+    {
+      "id": "V3",
+      "sourceType": "prototype-recording",
+      "scene": "collapse-and-restore",
+      "durationMs": 2200,
+      "source": null,
+      "status": "planned",
+      "notes": "Record explicit collapse and restore while the logical display edge stays fixed."
+    },
+    {
+      "id": "V4",
+      "sourceType": "prototype-recording",
+      "scene": "surface-actionable-event",
+      "durationMs": 1600,
+      "source": null,
+      "status": "planned",
+      "notes": "Record the same state change with reduced motion emulated; there must be no transform, scale, or animated resize."
+    }
+  ]
+}

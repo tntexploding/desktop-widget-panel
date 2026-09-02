@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "projectId": "desktopconsole",
+  "defaults": {
+    "agent": "codex",
+    "domain": "ai-assistant",
+    "adapter": "product-ui",
+    "recipe": "calm-consumer",
+    "palette": "quiet-mineral",
+    "profile": "minimal-mono",
+    "fallback": "consumer-service"
+  },
+  "brand": {
+    "keyColor": "#276B5E",
+    "paletteCharacter": "calm",
+    "paletteMode": "light",
+    "paletteHarmony": "tonal",
+    "surfaceTemperature": "neutral",
+    "fontFamilies": [
+      "Inter"
+    ],
+    "radius": "soft",
+    "elevation": "restrained-shadow",
+    "density": "comfortable",
+    "motion": {
+      "seed": "silk",
+      "intensity": "restrained"
+    },
+    "imageryRole": "product-proof-first"
+  }
+}

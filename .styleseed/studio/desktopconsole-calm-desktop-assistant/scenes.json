@@ -1,0 +1,113 @@
+{
+  "scenes": [
+    {
+      "id": "surface-actionable-event",
+      "trigger": "A configured relevant message or approaching schedule threshold enters an otherwise quiet compact tile.",
+      "from": "compact-dormant",
+      "to": "compact-actionable",
+      "continuity": [
+        "tile footprint",
+        "monitor-edge anchor",
+        "identity icon",
+        "attention spine"
+      ],
+      "enter": [
+        "explicit action label",
+        "event-specific icon",
+        "primary and snooze actions"
+      ],
+      "exit": [
+        "dormant supporting line"
+      ],
+      "feedback": "The attention spine transfers emphasis once to the exact primary action over 180ms, then all geometry and color remain static.",
+      "interrupt": "Snooze, mute source, or Escape cancels focal interaction without discarding the underlying event; ordinary updates never steal focus.",
+      "reducedMotion": "Swap copy, icon, spine color, and controls immediately with no translation, scale, or animated resize.",
+      "rendererTargets": [
+        "electron-windows",
+        "chromium-harness"
+      ]
+    },
+    {
+      "id": "open-focused-detail",
+      "trigger": "The user activates a compact tile with Enter, Space, pointer, tray command, or configured shortcut.",
+      "from": "compact-base-attention",
+      "to": "expanded-focused-detail",
+      "continuity": [
+        "monitor-edge anchor",
+        "attention spine",
+        "tile title",
+        "base attention state"
+      ],
+      "enter": [
+        "ordered event details",
+        "source and exact time",
+        "secondary actions",
+        "close control"
+      ],
+      "exit": [
+        "compact-only summary line"
+      ],
+      "feedback": "The tile expands inward from its anchored edge, moves focus to the detail heading, and preserves the base severity marker beside the focus ring.",
+      "interrupt": "Escape or the close control restores compact size and focus to the invoking tile; unsaved preference changes require confirmation.",
+      "reducedMotion": "Resize the native window directly, swap the internal structure without spatial animation, and move focus programmatically.",
+      "rendererTargets": [
+        "electron-windows",
+        "chromium-harness"
+      ]
+    },
+    {
+      "id": "collapse-and-restore",
+      "trigger": "The user explicitly chooses Collapse or Restore from the tile, tray, or keyboard command.",
+      "from": "compact-or-expanded",
+      "to": "collapsed-or-previous-size",
+      "continuity": [
+        "identity icon",
+        "attention state marker",
+        "logical edge anchor",
+        "display association"
+      ],
+      "enter": [
+        "48-DIP activation target when collapsed"
+      ],
+      "exit": [
+        "body copy",
+        "secondary actions",
+        "detail region"
+      ],
+      "feedback": "A user-commanded 220ms inward resize preserves the edge anchor; no event is allowed to trigger this scene automatically.",
+      "interrupt": "A repeated command reverses toward the last user-selected size; display removal clamps the tile to the nearest reachable work area.",
+      "reducedMotion": "Apply final DIP bounds immediately and retain the same focus target and accessible name.",
+      "rendererTargets": [
+        "electron-windows",
+        "chromium-harness"
+      ]
+    },
+    {
+      "id": "resolve-attention",
+      "trigger": "The user marks an Actionable or Critical event handled, retries successfully, or resolves a schedule conflict.",
+      "from": "actionable-or-critical-focused",
+      "to": "aware-confirmation-then-dormant",
+      "continuity": [
+        "tile footprint",
+        "event title",
+        "attention spine",
+        "invoking control position"
+      ],
+      "enter": [
+        "short success text",
+        "check-circle icon"
+      ],
+      "exit": [
+        "action controls",
+        "critical or actionable wording"
+      ],
+      "feedback": "A polite success confirmation remains for four seconds, is written to history, and then returns to a neutral Dormant presentation.",
+      "interrupt": "Undo from the local confirmation or history restores the event and previous priority when the domain operation is reversible.",
+      "reducedMotion": "Use immediate semantic and text changes with no movement; retain the same four-second readable duration.",
+      "rendererTargets": [
+        "electron-windows",
+        "chromium-harness"
+      ]
+    }
+  ]
+}
