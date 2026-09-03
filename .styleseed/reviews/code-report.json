@@ -13,7 +13,12 @@
   "evidence": [
     "Light and dark semantic tokens use one quiet mineral accent and neutral normal states in src/renderer/assistant-tile/theme.css.",
     "The four-pixel Attention Spine is the single state signature; Critical also includes icon and text in src/renderer/assistant-tile/ScheduleTile.tsx.",
-    "Empty, loading, error, actionable, focused, keyboard, screen-reader, and reduced-motion paths are implemented.",
+    "Schedule, captured actions, and monitored-message surfaces each implement empty, loading, error, keyboard, and screen-reader paths.",
+    "Agenda edits are non-destructive local overrides with note, hide, restore, and reset operations; quick captures are visible and editable in the Actions panel.",
+    "The fully expanded schedule ends with a date-grouped future overview whose rows expose semantic time elements and contextual edit names.",
+    "Directional size controls, seven-second feedback dismissal, and reduced-motion fallbacks passed Playwright temporal checks.",
+    "Maintenance controls are isolated in the system tray rather than competing with frequent desktop interactions.",
+    "Resident UI labels, empty states, status copy, and preview fixtures avoid assuming a school, workplace, chat, or named-application scenario.",
     "StyleSeed deterministic scan styleseed-check-v1 returned zero findings."
   ],
   "reviewer": "Codex"

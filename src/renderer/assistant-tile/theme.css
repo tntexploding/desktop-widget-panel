@@ -44,6 +44,7 @@
   --tile-empty-height: 168px;
   --tile-settings-width: 288px;
   --tile-textarea-height: 112px;
+  --tile-textarea-compact-height: 80px;
   --tile-radius: 16px;
   --tile-radius-inner: 8px;
   --tile-radius-collapsed: 14px;

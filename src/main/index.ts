@@ -19,6 +19,7 @@ import { loadPersonalConfig, resolveBriefRelayConfig, savePersonalConfigFile } f
 import type { LoadedPersonalConfig } from './personal-config';
 import { QQRuntimeManager } from './qq-runtime-manager';
 import { normalizeLoopbackHttpUrl } from './local-endpoint';
+import { AGENDA_OVERVIEW_ITEM_LIMIT } from '../shared/types';
 import { InformationAggregationService } from './information-aggregation-service';
 import {
   buildConfigurationSnapshot,
@@ -92,6 +93,7 @@ import type {
   AggregationSimulationRequest,
   AggregationSnapshot,
   AggregationSnapshotOptions,
+  AgendaItemMutationResult,
   ConfigurationSnapshot,
   ConfigurationSnapshotOptions,
   DesktopBackupResult,
@@ -223,10 +225,10 @@ function invalidQQRuntimeResult(error: string): QQRuntimeSwitchResult {
 
 function qqModeLabel(status?: QQRuntimeStatus): string {
   switch (status?.mode) {
-    case 'personal': return '个人 QQ';
-    case 'bot': return 'Bot';
-    case 'mixed': return '冲突：双端同时运行';
-    case 'transitioning': return status.desiredMode === 'bot' ? '正在切到 Bot' : '正在切到个人 QQ';
+    case 'personal': return '个人模式';
+    case 'bot': return '自动模式';
+    case 'mixed': return '冲突：两种模式同时运行';
+    case 'transitioning': return status.desiredMode === 'bot' ? '正在切到自动模式' : '正在切到个人模式';
     case 'error': return '错误';
     case 'unconfigured': return '未配置';
     default: return '已停止';
@@ -235,8 +237,8 @@ function qqModeLabel(status?: QQRuntimeStatus): string {
 
 function aggregationModeLabel(snapshot?: AggregationSnapshot): string {
   switch (snapshot?.state) {
-    case 'unconfigured': return '待配置群号';
-    case 'waiting_for_bot': return '等待 Bot';
+    case 'unconfigured': return '待配置来源';
+    case 'waiting_for_bot': return '等待来源';
     case 'syncing': return '正在同步';
     case 'ready': return `${snapshot.stats.visibleTopics} 个主题`;
     case 'error': return '同步异常';
@@ -462,6 +464,31 @@ function createLocalDesktopBackup(): DesktopBackupResult {
   return result;
 }
 
+async function revealDesktopRuntimeTarget(
+  target: 'data' | 'backups' | 'logs',
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    const userDataPath = app.getPath('userData');
+    if (target === 'logs') {
+      const logPath = getAppLogPath(userDataPath);
+      if (fs.existsSync(logPath)) {
+        shell.showItemInFolder(logPath);
+        return { success: true };
+      }
+      const logDirectory = path.dirname(logPath);
+      fs.mkdirSync(logDirectory, { recursive: true });
+      const error = await shell.openPath(logDirectory);
+      return error ? { success: false, error } : { success: true };
+    }
+    const targetPath = target === 'backups' ? getDesktopBackupRoot(userDataPath) : userDataPath;
+    fs.mkdirSync(targetPath, { recursive: true });
+    const error = await shell.openPath(targetPath);
+    return error ? { success: false, error } : { success: true };
+  } catch (error: any) {
+    return { success: false, error: error?.message || '无法打开运行目录' };
+  }
+}
+
 function scheduleAutomaticBackup(delayMs = AUTOMATIC_BACKUP_INITIAL_DELAY_MS): void {
   if (automaticBackupTimer) clearTimeout(automaticBackupTimer);
   automaticBackupTimer = null;
@@ -478,15 +505,6 @@ function scheduleAutomaticBackup(delayMs = AUTOMATIC_BACKUP_INITIAL_DELAY_MS): v
       }
     }
   }, delayMs);
-}
-
-function openRuntimeCenter(): void {
-  showPanels();
-  const target = [...windows.values()].find((win) => !win.isDestroyed() && win.isVisible());
-  if (target) {
-    setAssistantTileSizeForWindow(target, 'expanded');
-    target.webContents.send('desktop-runtime-open-center');
-  }
 }
 
 function openAssistantCenter(
@@ -554,10 +572,10 @@ async function executeAssistantQuickAction(action: AssistantQuickActionKey): Pro
   try {
     if (action === 'codex') {
       const target = assistantControlService.getResolvedCodexTarget();
-      if (!target) result = { success: false, error: '未找到 Codex，请在助手控制中心指定 exe 或快捷方式' };
+      if (!target) result = { success: false, error: '未找到本地工具，请在设置中指定可执行文件或快捷方式' };
       else {
         const error = await shell.openPath(target);
-        result = error ? { success: false, error: '系统未能打开 Codex' } : { success: true };
+        result = error ? { success: false, error: '系统未能打开本地工具' } : { success: true };
       }
     } else if (action === 'entertainment') {
       await shell.openExternal(assistantControlService.getEntertainmentUrl(), { activate: true });
@@ -866,7 +884,10 @@ function createWindowForDisplay(display: Electron.Display, show = !shouldStartHi
     resizable: false,
     maximizable: false,
     fullscreenable: false,
-    hasShadow: true,
+    // CSS owns the tile radius and outline. Native framing leaves light corner
+    // pixels on transparent Windows surfaces and clips the in-app focus ring.
+    hasShadow: false,
+    roundedCorners: false,
     backgroundColor: '#00000000',
     webPreferences: {
       preload: path.join(__dirname, '../preload/index.js'),
@@ -896,7 +917,7 @@ function createWindowForDisplay(display: Electron.Display, show = !shouldStartHi
     if (isQuitting || ['clean-exit', 'killed'].includes(details.reason)) return;
     if (!desktopRuntimeSettings.restoreOnCrash || !recordRendererFailure(display.id)) {
       if (Notification.isSupported()) {
-        new Notification({ title: 'DesktopConsole', body: '面板连续异常退出，请打开运行维护中心查看日志。' }).show();
+        new Notification({ title: 'DesktopConsole', body: '面板连续异常退出，请在系统托盘的“运行维护”中查看日志。' }).show();
       }
       return;
     }
@@ -992,6 +1013,7 @@ function buildTrayMenu() {
   const runtimeStatus = qqRuntimeManager?.getCachedStatus();
   const aggregationSnapshot = informationAggregationService?.getSnapshot({ limit: 30 });
   const assistantSnapshot = assistantControlService?.getCachedSnapshot();
+  const runtimeSnapshot = buildDesktopRuntimeSnapshot();
   const panelsVisible = [...windows.values()].some((win) => !win.isDestroyed() && win.isVisible());
   const nextAgendaLabel = assistantSnapshot?.nextAgenda
     ? `${new Date(assistantSnapshot.nextAgenda.start).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })} ${truncateText(assistantSnapshot.nextAgenda.title, 36)}`
@@ -1022,6 +1044,75 @@ function buildTrayMenu() {
     },
   }));
 
+  const maintenanceMenuItems: Electron.MenuItemConstructorOptions[] = [
+    { label: `版本 ${runtimeSnapshot.appVersion}`, enabled: false },
+    { label: `上次退出：${runtimeSnapshot.session.previousExit === 'unclean' ? '异常，已恢复' : '正常'}`, enabled: false },
+    { label: `本地备份：${runtimeSnapshot.backup.count} 份`, enabled: false },
+    { type: 'separator' },
+    ...(runtimeSnapshot.onboardingRequired ? [{
+      label: '完成初始设置',
+      click: () => { updateDesktopRuntimeSettings({ onboardingVersion: CURRENT_ONBOARDING_VERSION }); },
+    } satisfies Electron.MenuItemConstructorOptions] : []),
+    {
+      label: '开机自启',
+      type: 'checkbox',
+      checked: runtimeSnapshot.launchAtLogin.enabled,
+      enabled: runtimeSnapshot.launchAtLogin.supported,
+      click: () => { updateDesktopRuntimeSettings({ launchAtLogin: !desktopRuntimeSettings.launchAtLogin }); },
+    },
+    {
+      label: '启动后保持隐藏',
+      type: 'checkbox',
+      checked: desktopRuntimeSettings.startHidden,
+      click: () => { updateDesktopRuntimeSettings({ startHidden: !desktopRuntimeSettings.startHidden }); },
+    },
+    {
+      label: '关闭按钮收至托盘',
+      type: 'checkbox',
+      checked: desktopRuntimeSettings.closeToTray,
+      click: () => { updateDesktopRuntimeSettings({ closeToTray: !desktopRuntimeSettings.closeToTray }); },
+    },
+    {
+      label: '异常退出后自主恢复',
+      type: 'checkbox',
+      checked: desktopRuntimeSettings.restoreOnCrash,
+      click: () => { updateDesktopRuntimeSettings({ restoreOnCrash: !desktopRuntimeSettings.restoreOnCrash }); },
+    },
+    {
+      label: '每日自动备份',
+      type: 'checkbox',
+      checked: desktopRuntimeSettings.automaticDailyBackup,
+      click: () => { updateDesktopRuntimeSettings({ automaticDailyBackup: !desktopRuntimeSettings.automaticDailyBackup }); },
+    },
+    { type: 'separator' },
+    {
+      label: '立即创建本地备份',
+      click: () => {
+        const result = createLocalDesktopBackup();
+        if (Notification.isSupported()) {
+          new Notification({
+            title: '运行维护',
+            body: result.success ? `备份已完成，共 ${result.fileCount || 0} 个文件` : result.error || '备份失败',
+          }).show();
+        }
+      },
+    },
+    {
+      label: '打开数据目录',
+      click: () => { void revealDesktopRuntimeTarget('data'); },
+    },
+    {
+      label: '打开备份目录',
+      click: () => { void revealDesktopRuntimeTarget('backups'); },
+    },
+    {
+      label: '查看运行日志',
+      click: () => { void revealDesktopRuntimeTarget('logs'); },
+    },
+    { type: 'separator' },
+    { label: '重启 DesktopConsole', click: restartDesktopApp },
+  ];
+
   const contextMenu = Menu.buildFromTemplate([
     {
       label: `${panelsVisible ? '隐藏' : '显示'}面板 (Ctrl+Shift+D)`,
@@ -1045,31 +1136,28 @@ function buildTrayMenu() {
       click: () => openAssistantCenter('capture'),
     },
     {
-      label: '打开 Codex',
+      label: assistantSnapshot?.quickActions.codex.label || '打开本地工具',
       enabled: assistantSnapshot?.quickActions.codex.available === true,
       click: () => {
         void executeAssistantQuickAction('codex').then((result) => {
-          if (!result.success && Notification.isSupported()) new Notification({ title: '快捷执行', body: result.error || '无法打开 Codex' }).show();
+          if (!result.success && Notification.isSupported()) new Notification({ title: '快捷执行', body: result.error || '无法打开本地工具' }).show();
         });
       },
     },
     {
-      label: '打开 Bilibili',
+      label: assistantSnapshot?.quickActions.entertainment.label || '打开常用链接',
       enabled: assistantSnapshot?.quickActions.entertainment.available !== false,
       click: () => {
         void executeAssistantQuickAction('entertainment').then((result) => {
-          if (!result.success && Notification.isSupported()) new Notification({ title: '快捷执行', body: result.error || '无法打开娱乐入口' }).show();
+          if (!result.success && Notification.isSupported()) new Notification({ title: '快捷执行', body: result.error || '无法打开常用链接' }).show();
         });
       },
     },
-    {
-      label: '运行维护…',
-      click: openRuntimeCenter,
-    },
+    { label: '运行维护', submenu: maintenanceMenuItems },
     { type: 'separator' },
     { label: `QQ 模式：${qqModeLabel(runtimeStatus)}`, enabled: false },
     {
-      label: '切换到个人 QQ',
+      label: '切换到个人模式',
       enabled: Boolean(qqRuntimeManager) && !runtimeStatus?.transitioning,
       click: () => {
         void switchManagedQQRuntime('personal').then((result) => {
@@ -1080,13 +1168,13 @@ function buildTrayMenu() {
       },
     },
     {
-      label: '切换到 Bot',
+      label: '切换到自动模式',
       enabled: Boolean(qqRuntimeManager) && !runtimeStatus?.transitioning,
       click: () => {
         void switchManagedQQRuntime('bot').then((result) => {
           if (!result.success && Notification.isSupported()) {
             const body = result.requiresForce
-              ? 'QQ 未能正常退出，请在 QQ 磁贴中确认是否强制切换。'
+              ? 'QQ 未能正常退出，请确认其状态后再决定是否强制切换。'
               : (result.error || '切换失败');
             new Notification({ title: 'QQ 模式切换', body }).show();
           }
@@ -1094,9 +1182,9 @@ function buildTrayMenu() {
       },
     },
     { type: 'separator' },
-    { label: `群聊聚合：${aggregationModeLabel(aggregationSnapshot)}`, enabled: false },
+    { label: `信息聚合：${aggregationModeLabel(aggregationSnapshot)}`, enabled: false },
     {
-      label: '立即同步关注群',
+      label: '立即同步信息源',
       enabled: Boolean(informationAggregationService)
         && aggregationSnapshot?.state !== 'unconfigured'
         && aggregationSnapshot?.state !== 'waiting_for_bot'
@@ -1104,7 +1192,7 @@ function buildTrayMenu() {
       click: () => {
         void informationAggregationService?.syncNow().then((snapshot) => {
           if (snapshot.state === 'error' && Notification.isSupported()) {
-            new Notification({ title: '群聊聚合', body: snapshot.message || '同步失败' }).show();
+            new Notification({ title: '信息聚合', body: snapshot.message || '同步失败' }).show();
           }
         });
       },
@@ -1113,10 +1201,6 @@ function buildTrayMenu() {
     { label: '显示器', enabled: false },
     ...displayMenuItems,
     { type: 'separator' },
-    {
-      label: '重启',
-      click: restartDesktopApp,
-    },
     {
       label: '退出',
       click: () => app.quit(),
@@ -1288,46 +1372,6 @@ app.whenReady().then(async () => {
   });
   registerPluginHandlers();
 
-  ipcMain.handle('desktopRuntime:getSnapshot', () => buildDesktopRuntimeSnapshot());
-
-  ipcMain.handle('desktopRuntime:updateSettings', (_event, patch: unknown) => {
-    return updateDesktopRuntimeSettings(patch);
-  });
-
-  ipcMain.handle('desktopRuntime:createBackup', (): DesktopBackupResult => {
-    return createLocalDesktopBackup();
-  });
-
-  ipcMain.handle('desktopRuntime:revealPath', async (_event, target: unknown) => {
-    try {
-      if (!['data', 'backups', 'logs'].includes(String(target))) {
-        return { success: false, error: '无效的运行目录目标' };
-      }
-      if (target === 'logs') {
-        const logPath = getAppLogPath(userDataPath);
-        if (fs.existsSync(logPath)) {
-          shell.showItemInFolder(logPath);
-          return { success: true };
-        }
-        const logDirectory = path.dirname(logPath);
-        fs.mkdirSync(logDirectory, { recursive: true });
-        const error = await shell.openPath(logDirectory);
-        return error ? { success: false, error } : { success: true };
-      }
-      const targetPath = target === 'backups' ? getDesktopBackupRoot(userDataPath) : userDataPath;
-      fs.mkdirSync(targetPath, { recursive: true });
-      const error = await shell.openPath(targetPath);
-      return error ? { success: false, error } : { success: true };
-    } catch (error: any) {
-      return { success: false, error: error?.message || '无法打开运行目录' };
-    }
-  });
-
-  ipcMain.handle('desktopRuntime:restart', () => {
-    setTimeout(restartDesktopApp, 100);
-    return { success: true };
-  });
-
   ipcMain.handle('desktopRuntime:reportRendererError', (_event, data: unknown) => {
     if (!isRecord(data) || typeof data.message !== 'string' || !data.message.trim()) return { success: false };
     logAppEvent('error', 'Renderer reported an error', {
@@ -1421,11 +1465,38 @@ app.whenReady().then(async () => {
 
   ipcMain.handle('agenda:getSnapshot', async (_event, options?: { upcomingCount?: number }) => {
     if (!agendaService) {
-      return { generatedAt: new Date().toISOString(), next: null, upcoming: [], warnings: ['日程服务未初始化'] };
+      return { generatedAt: new Date().toISOString(), next: null, upcoming: [], hidden: [], warnings: ['日程服务未初始化'] };
     }
     const requestedCount = isRecord(options) ? Number(options.upcomingCount) : 5;
-    const upcomingCount = Number.isFinite(requestedCount) ? Math.max(1, Math.min(20, requestedCount)) : 5;
+    const upcomingCount = Number.isFinite(requestedCount)
+      ? Math.max(1, Math.min(AGENDA_OVERVIEW_ITEM_LIMIT, requestedCount))
+      : 5;
     return agendaService.getSnapshot(new Date(), upcomingCount);
+  });
+
+  ipcMain.handle('agenda:updateItem', async (_event, request: unknown): Promise<AgendaItemMutationResult> => {
+    if (!agendaService) throw new Error('日程服务未初始化');
+    const result = await agendaService.updateItem(request);
+    await assistantControlService?.refresh(new Date(), false);
+    return result;
+  });
+
+  ipcMain.handle('agenda:setItemHidden', async (
+    _event,
+    itemId: unknown,
+    hidden: unknown,
+  ): Promise<AgendaItemMutationResult> => {
+    if (!agendaService) throw new Error('日程服务未初始化');
+    const result = await agendaService.setItemHidden(itemId, hidden);
+    await assistantControlService?.refresh(new Date(), false);
+    return result;
+  });
+
+  ipcMain.handle('agenda:resetItem', async (_event, itemId: unknown): Promise<AgendaItemMutationResult> => {
+    if (!agendaService) throw new Error('日程服务未初始化');
+    const result = await agendaService.resetItem(itemId);
+    await assistantControlService?.refresh(new Date(), false);
+    return result;
   });
 
   ipcMain.handle('assistantAction:getSnapshot', (_event, options?: AssistantActionSnapshotOptions) => {
@@ -1674,7 +1745,7 @@ app.whenReady().then(async () => {
   ipcMain.handle('aggregationSimulator:importSource', async () => {
     try {
       const result = await dialog.showOpenDialog({
-        title: '导入群聊模拟数据',
+        title: '导入聚合模拟数据',
         filters: [
           { name: '模拟数据', extensions: ['txt', 'log', 'json'] },
           { name: '所有文件', extensions: ['*'] },

@@ -18,8 +18,9 @@ export function findAgendaConflict(items: AgendaItem[]): [AgendaItem, AgendaItem
       const left = items[leftIndex];
       const right = items[rightIndex];
       if (left.id === right.id) continue;
-      const overlaps = new Date(left.start).getTime() < new Date(right.end).getTime()
-        && new Date(right.start).getTime() < new Date(left.end).getTime();
+      const overlaps =
+        new Date(left.start).getTime() < new Date(right.end).getTime() &&
+        new Date(right.start).getTime() < new Date(left.end).getTime();
       if (overlaps) return [left, right];
     }
   }
@@ -39,14 +40,21 @@ export function deriveScheduleAttention({
   const remindersMuted = assistant
     ? !assistant.settings.reminders.enabled || assistant.quietHoursActive
     : false;
-  const hasDueReminder = assistant?.reminders.pending.some((item) => item.status === 'due') || false;
+  const hasDueReminder =
+    assistant?.reminders.pending.some((item) => item.status === 'due') || false;
   const next = agenda?.next;
   if (hasDueReminder && !remindersMuted) return 'actionable';
   if (!next) return agenda?.warnings.length ? 'aware' : 'dormant';
   const minutesUntilStart = (new Date(next.start).getTime() - now.getTime()) / 60_000;
   const leadMinutes = assistant?.settings.reminders.agendaLeadMinutes ?? 15;
   if (!remindersMuted && (next.ongoing || minutesUntilStart <= leadMinutes)) return 'actionable';
-  if (hasDueReminder || next.ongoing || minutesUntilStart <= 120 || Boolean(agenda?.warnings.length)) return 'aware';
+  if (
+    hasDueReminder ||
+    next.ongoing ||
+    minutesUntilStart <= 120 ||
+    Boolean(agenda?.warnings.length)
+  )
+    return 'aware';
   return 'dormant';
 }
 
@@ -60,12 +68,13 @@ function previewItem(
   const now = PREVIEW_NOW.getTime();
   return {
     id,
+    seriesId: `preview-series-${id}`,
     source: 'course',
     title,
     start: new Date(now + startOffsetMinutes * 60_000).toISOString(),
     end: new Date(now + (startOffsetMinutes + durationMinutes) * 60_000).toISOString(),
     location,
-    teacher: '陈老师',
+    teacher: '联系人 A',
     period: '1–2',
     week: 1,
     weekday: 2,
@@ -79,10 +88,11 @@ export function buildPreviewAgenda(state: TileAttentionState): AgendaSnapshot {
       generatedAt: PREVIEW_NOW.toISOString(),
       next: null,
       upcoming: [],
+      hidden: [],
       warnings: [],
       term: {
         id: 'preview-term',
-        label: '2026 秋季学期',
+        label: '当前周期',
         weekOneMonday: '2026-08-31',
         currentWeek: 1,
         phase: 'active',
@@ -90,19 +100,39 @@ export function buildPreviewAgenda(state: TileAttentionState): AgendaSnapshot {
     };
   }
   const offset = state === 'actionable' ? 8 : 48;
-  const next = previewItem('course-1', '数据结构与算法', offset, 105, '博学楼 A302');
-  const following = previewItem('course-2', '计算机网络', 173, 105, '求真楼 B214');
-  const items = state === 'critical'
-    ? [next, { ...following, id: 'course-conflict', title: '项目讨论', start: next.start, end: next.end }]
-    : [next, following, previewItem('course-3', '软件工程实践', 408, 105, '实验中心 408')];
+  const next = {
+    ...previewItem('course-1', '准备下一项安排', offset, 105, '地点 A'),
+    unifiedNote: '同一系列每次发生时，都显示这条统一备注。',
+  };
+  const following = previewItem('course-2', '确认后续事项', 173, 105, '地点 B');
+  const recurring = {
+    ...previewItem('course-1-next', '准备下一项安排', 1_490, 105, '地点 A'),
+    seriesId: next.seriesId,
+    unifiedNote: next.unifiedNote,
+  };
+  const items =
+    state === 'critical'
+      ? [
+          next,
+          {
+            ...following,
+            id: 'course-conflict',
+            title: '临时安排',
+            start: next.start,
+            end: next.end,
+          },
+          recurring,
+        ]
+      : [next, following, previewItem('course-3', '整理待办内容', 408, 105, '线上'), recurring];
   return {
     generatedAt: PREVIEW_NOW.toISOString(),
     next,
     upcoming: items,
+    hidden: [],
     warnings: [],
     term: {
       id: 'preview-term',
-      label: '2026 秋季学期',
+      label: '当前周期',
       weekOneMonday: '2026-08-31',
       currentWeek: 1,
       phase: 'active',
@@ -141,25 +171,42 @@ export function buildPreviewAssistantControl(state: TileAttentionState): Assista
     nextAgenda: agenda.next,
     actionCounts: { open: 2, scheduled: 1, unscheduled: 1, overdue: 0 },
     reminders: {
-      pending: state === 'actionable' && agenda.next ? [{
-        id: 'preview-reminder',
-        source: 'agenda',
-        sourceId: agenda.next.id,
-        title: agenda.next.title,
-        dueAt: agenda.next.start,
-        remindAt: PREVIEW_NOW.toISOString(),
-        expiresAt: agenda.next.end,
-        detail: '8 分钟后开始',
-        status: 'due',
-        location: agenda.next.location,
-        canComplete: false,
-        canOpenTarget: false,
-      }] : [],
+      pending:
+        state === 'actionable' && agenda.next
+          ? [
+              {
+                id: 'preview-reminder',
+                source: 'agenda',
+                sourceId: agenda.next.id,
+                title: agenda.next.title,
+                dueAt: agenda.next.start,
+                remindAt: PREVIEW_NOW.toISOString(),
+                expiresAt: agenda.next.end,
+                detail: '8 分钟后开始',
+                status: 'due',
+                location: agenda.next.location,
+                canComplete: false,
+                canOpenTarget: false,
+              },
+            ]
+          : [],
       recent: [],
     },
     quickActions: {
-      codex: { key: 'codex', label: 'Codex', available: true, configured: true, detail: '桌面应用' },
-      entertainment: { key: 'entertainment', label: 'Bilibili', available: true, configured: true, detail: '网页' },
+      codex: {
+        key: 'codex',
+        label: '打开本地工具',
+        available: true,
+        configured: true,
+        detail: '桌面应用',
+      },
+      entertainment: {
+        key: 'entertainment',
+        label: '打开常用链接',
+        available: true,
+        configured: true,
+        detail: '网页',
+      },
     },
     executions: { recent: [] },
     warnings: [],

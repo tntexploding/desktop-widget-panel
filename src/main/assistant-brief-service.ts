@@ -205,7 +205,7 @@ export class AssistantBriefService {
       focus: chooseFocus(nextAgenda, actionCandidates, nowMs),
       agenda: {
         term: agenda.term ? {
-          label: displayText(agenda.term.label, MAX_TERM_LABEL_LENGTH, '当前学期'),
+          label: displayText(agenda.term.label, MAX_TERM_LABEL_LENGTH, '当前周期'),
           currentWeek: agenda.term.currentWeek,
           phase: agenda.term.phase,
         } : undefined,

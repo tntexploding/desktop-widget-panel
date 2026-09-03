@@ -232,12 +232,12 @@ export class InformationAggregationService extends EventEmitter {
     if (this.activeGroups().length === 0) {
       this.state = 'unconfigured';
       const warning = this.configWarnings.find((item) => item.startsWith('informationAggregation'));
-      this.stateMessage = warning || '请先在个人配置中填写需要关注的 QQ 群号';
+      this.stateMessage = warning || '请先在个人配置中填写需要关注的信息来源';
       return;
     }
     if (this.runtimeStatus?.mode !== 'bot' || !this.runtimeStatus.components.napCat.apiHealthy) {
       this.state = 'waiting_for_bot';
-      this.stateMessage = '切换到 Bot 后将自动同步关注群';
+      this.stateMessage = '启动数据源后将自动同步关注内容';
       return;
     }
     if (this.state !== 'syncing' && this.state !== 'error') {
@@ -334,7 +334,7 @@ export class InformationAggregationService extends EventEmitter {
     }
 
     this.state = 'syncing';
-    this.stateMessage = '正在读取关注群的新消息…';
+    this.stateMessage = '正在读取关注来源的新内容…';
     this.newMessagesInLastSync = 0;
     this.emitSnapshot();
 

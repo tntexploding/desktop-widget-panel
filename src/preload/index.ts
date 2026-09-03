@@ -18,6 +18,7 @@ import type {
   CreateAssistantActionRequest,
   UpdateAssistantControlSettingsRequest,
   UpdateAssistantActionRequest,
+  UpdateAgendaItemRequest,
 } from '../shared/types';
 
 function subscribe(channel: string, callback: (data: any) => void) {
@@ -32,15 +33,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getAssistantTileSnapshot: () => ipcRenderer.invoke('assistantTile:getSnapshot'),
   updateAssistantTile: (patch: AssistantTileUpdateRequest) => ipcRenderer.invoke('assistantTile:update', patch),
   onAssistantTileSnapshot: (callback: (data: AssistantTileSnapshot) => void) => subscribe('assistant-tile-snapshot', callback),
-  // 桌面常驻运行与运维
-  getDesktopRuntimeSnapshot: () => ipcRenderer.invoke('desktopRuntime:getSnapshot'),
-  updateDesktopRuntimeSettings: (patch: any) => ipcRenderer.invoke('desktopRuntime:updateSettings', patch),
-  createDesktopBackup: () => ipcRenderer.invoke('desktopRuntime:createBackup'),
-  revealDesktopRuntimePath: (target: 'data' | 'backups' | 'logs') => ipcRenderer.invoke('desktopRuntime:revealPath', target),
-  restartDesktopApp: () => ipcRenderer.invoke('desktopRuntime:restart'),
+  // 桌面运行异常由渲染进程回报；维护操作集中在系统托盘。
   reportRendererError: (data: any) => ipcRenderer.invoke('desktopRuntime:reportRendererError', data),
-  onDesktopRuntimeSnapshot: (callback: (data: any) => void) => subscribe('desktop-runtime-snapshot', callback),
-  onOpenRuntimeCenter: (callback: () => void) => subscribe('desktop-runtime-open-center', callback),
   // 主动提醒与快捷执行
   getAssistantControlSnapshot: () => ipcRenderer.invoke('assistantControl:getSnapshot'),
   updateAssistantControlSettings: (patch: UpdateAssistantControlSettingsRequest) => ipcRenderer.invoke('assistantControl:updateSettings', patch),
@@ -108,6 +102,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getStoragePath: () => ipcRenderer.invoke('layout:getPath'),
   // 个人助理：统一日程
   getAgendaSnapshot: (options?: { upcomingCount?: number }) => ipcRenderer.invoke('agenda:getSnapshot', options),
+  updateAgendaItem: (request: UpdateAgendaItemRequest) => ipcRenderer.invoke('agenda:updateItem', request),
+  setAgendaItemHidden: (itemId: string, hidden: boolean) => ipcRenderer.invoke('agenda:setItemHidden', itemId, hidden),
+  resetAgendaItem: (itemId: string) => ipcRenderer.invoke('agenda:resetItem', itemId),
   // 个人助理：本地行动收件箱
   getAssistantActionSnapshot: (options?: AssistantActionSnapshotOptions) => ipcRenderer.invoke('assistantAction:getSnapshot', options),
   createAssistantAction: (request: CreateAssistantActionRequest) => ipcRenderer.invoke('assistantAction:create', request),

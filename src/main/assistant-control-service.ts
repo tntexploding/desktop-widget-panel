@@ -325,7 +325,7 @@ function quickActionStatus(
   configured: boolean,
   detail: string,
 ): AssistantQuickActionStatus {
-  return { key, label: key === 'codex' ? '打开 Codex' : '打开 Bilibili', available, configured, detail };
+  return { key, label: key === 'codex' ? '打开本地工具' : '打开常用链接', available, configured, detail };
 }
 
 export class AssistantControlService extends EventEmitter {
@@ -500,14 +500,14 @@ export class AssistantControlService extends EventEmitter {
           Boolean(codexTarget),
           codexConfigured,
           codexTarget
-            ? (configuredCodexAvailable ? '使用已配置目标' : codexConfigured ? '已配置目标不可用，当前回退到自动识别' : '已自动识别本机 Codex')
-            : '未找到 Codex，可在设置中指定 exe 或快捷方式',
+            ? (configuredCodexAvailable ? '使用已配置目标' : codexConfigured ? '已配置目标不可用，当前回退到自动识别' : '已自动识别本地工具')
+            : '未找到本地工具，可在设置中指定可执行文件或快捷方式',
         ),
         entertainment: quickActionStatus(
           'entertainment',
           Boolean(normalizeHttpUrl(this.settings.quickActions.entertainmentUrl, { httpsOnlyForRemote: true })),
           entertainmentConfigured,
-          entertainmentConfigured ? '使用个人娱乐入口' : '默认打开 Bilibili 首页',
+          entertainmentConfigured ? '使用已配置链接' : '使用默认链接',
         ),
       },
       executions: {
@@ -530,7 +530,7 @@ export class AssistantControlService extends EventEmitter {
       agenda = await this.dependencies.getAgendaSnapshot(now, 20);
     } catch (error: any) {
       warnings.push(`提醒层读取日程失败：${error?.message || '未知错误'}`);
-      agenda = { generatedAt: now.toISOString(), next: null, upcoming: [], warnings: [] };
+      agenda = { generatedAt: now.toISOString(), next: null, upcoming: [], hidden: [], warnings: [] };
     }
     try {
       actions = this.dependencies.getActionSnapshot(now);
@@ -628,14 +628,14 @@ export class AssistantControlService extends EventEmitter {
     }
     if (Object.prototype.hasOwnProperty.call(quickActionPatch, 'codexTarget')) {
       const target = boundedText(quickActionPatch.codexTarget, 4096);
-      if (target && !path.isAbsolute(target)) throw new Error('Codex 目标必须使用绝对路径');
+      if (target && !path.isAbsolute(target)) throw new Error('本地工具目标必须使用绝对路径');
       if (target && !['.exe', '.lnk'].includes(path.extname(target).toLowerCase())) {
-        throw new Error('Codex 目标仅支持 exe 或 lnk 快捷方式');
+        throw new Error('本地工具目标仅支持 exe 或 lnk 快捷方式');
       }
     }
     if (Object.prototype.hasOwnProperty.call(quickActionPatch, 'entertainmentUrl')
       && !normalizeHttpUrl(quickActionPatch.entertainmentUrl, { httpsOnlyForRemote: true })) {
-      throw new Error('娱乐入口必须是 HTTPS 地址或本机 HTTP 地址');
+      throw new Error('常用链接必须是 HTTPS 地址或本机 HTTP 地址');
     }
     if (Object.prototype.hasOwnProperty.call(globalShortcutPatch, 'accelerator')
       && (typeof globalShortcutPatch.accelerator !== 'string'

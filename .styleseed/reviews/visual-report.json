@@ -35,6 +35,34 @@
       "viewport": { "width": 400, "height": 520 },
       "path": ".styleseed/reviews/renders/expanded-reduced-motion.png",
       "result": "pass"
+    },
+    {
+      "id": "expanded-actions",
+      "state": "captured-actions",
+      "viewport": { "width": 400, "height": 520 },
+      "path": ".styleseed/reviews/renders/expanded-actions.png",
+      "result": "pass"
+    },
+    {
+      "id": "expanded-agenda-editor",
+      "state": "agenda-editing",
+      "viewport": { "width": 400, "height": 520 },
+      "path": ".styleseed/reviews/renders/expanded-agenda-editor.png",
+      "result": "pass"
+    },
+    {
+      "id": "expanded-agenda-overview",
+      "state": "future-overview",
+      "viewport": { "width": 400, "height": 520 },
+      "path": ".styleseed/reviews/renders/expanded-agenda-overview.png",
+      "result": "pass"
+    },
+    {
+      "id": "expanded-monitoring-dark",
+      "state": "message-monitoring",
+      "viewport": { "width": 400, "height": 520 },
+      "path": ".styleseed/reviews/renders/expanded-monitoring-dark.png",
+      "result": "pass"
     }
   ],
   "findings": []

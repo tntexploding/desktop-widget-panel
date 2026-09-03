@@ -276,7 +276,7 @@ function buildTitle(cluster: TopicCluster, keywords: string[]): string {
   const firstSentence = candidate.split(/[。！？!?；;]/)[0];
   if (firstSentence && Array.from(firstSentence).length >= 4) return truncateText(firstSentence, 36);
   if (keywords.length > 0) return `${keywords.slice(0, 3).join(' · ')}相关讨论`;
-  return '群聊新主题';
+  return '信息聚合新主题';
 }
 
 function buildExcerpts(cluster: TopicCluster): AggregationTopicExcerpt[] {

@@ -9,12 +9,22 @@
     {
       "id": "collapse-and-restore",
       "result": "pass",
-      "evidence": "Three explicit size controls are keyboard reachable; native DIP resize, edge anchoring, 8-DIP snapping and restored placement are covered by assistant-tile-state tests."
+      "evidence": "Playwright verified shrink compact-to-icon, icon-to-compact activation, enlarge compact-to-expanded, and shrink expanded-to-compact; native DIP resize, edge anchoring, 8-DIP snapping and restored placement remain covered by assistant-tile-state tests."
     },
     {
       "id": "resolve-attention",
       "result": "pass",
       "evidence": "Snooze, dismiss and mute controls use existing assistant-control IPC; feedback is local and no looping completion animation is introduced."
+    },
+    {
+      "id": "feedback-auto-dismiss",
+      "result": "pass",
+      "evidence": "A quick-capture status appeared immediately, entered its one-way fade at 6.5 seconds, and was removed at 7 seconds while retaining a manual close control."
+    },
+    {
+      "id": "agenda-editor-escape",
+      "result": "pass",
+      "evidence": "Escape exits the agenda editor without collapsing the expanded tile; the form stops event propagation before the global size shortcut handles Escape."
     }
   ]
 }

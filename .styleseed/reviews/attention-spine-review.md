@@ -1,6 +1,6 @@
 # Attention Spine — StyleSeed review and score
 
-Date: 2026-09-02
+Date: 2026-09-03
 
 Artifact: `attention-spine`
 
@@ -25,13 +25,14 @@ The one-point craft deductions are intentional: compact metadata still relies on
 
 ## Review evidence
 
-- Normal state is neutral; semantic colors are isolated to the spine, icon, local label, and bounded message surfaces (`theme.css`, `AssistantTile.css:39–48`, `ScheduleTile.tsx:313`).
-- Critical uses color, warning icon, heading, and explanatory text (`ScheduleTile.tsx:313–320`).
+- Normal state is neutral; semantic colors are isolated to the spine, local icon/label, thin topic priority edge, and bounded message surfaces (`theme.css`, `AssistantTile.css`, `MonitoringPanel.tsx:60`).
+- Critical uses color, warning icon, heading, and explanatory text (`ScheduleTile.tsx:230`).
 - Actionable uses one entrance animation and then remains still (`AssistantTile.css:65–79`). Loading skeletons are static.
-- Empty, loading, error, due-reminder, focused, capture, maintenance, and feedback states are present (`ScheduleTile.tsx:118`, `256`, `313`, `334`, `377`, `401`).
-- Icon-only controls have accessible names; keyboard focus is visible; the hidden live region reports state/title changes without announcing the minute-by-minute countdown (`AssistantTile.tsx:32`, `ScheduleTile.tsx:197–222`, `AssistantTile.css:638`, `765`).
+- Empty, loading, error, due-reminder, focused, schedule-editing, captured-action, message-monitoring, and feedback states are present (`ScheduleTile.tsx:194–252`, `AgendaItemEditor.tsx`, `ActionsPanel.tsx`, `MonitoringPanel.tsx`).
+- Icon-only controls have accessible names; keyboard focus is visible; the hidden live region reports state/title changes without announcing the minute-by-minute countdown (`AssistantTile.tsx`, `ScheduleTile.tsx:170–196`, `AssistantTile.css`).
 - Both OS preference and explicit preview override remove meaningful motion; Windows forced-colors mode preserves borders, focus, and state distinction (`AssistantTile.css`).
-- Exact 48×48, 320×112, and 400×520 renders were inspected in light, dark, Focused, Critical, and reduced-motion variants under `renders/`.
+- Exact 48×48, 320×112, and 400×520 DIP renders at 2× raster density were inspected in light, dark, Focused, Critical, reduced-motion, agenda-editing, future-overview, captured-action, and monitoring variants under `renders/`.
+- Playwright verified both size directions, Escape from editing, a 6.5-second fade start, removal at 7 seconds, and zero browser console errors.
 - Deterministic StyleSeed scan: **0 findings** (`deterministic.json`).
 
 ## Resolved during review
@@ -45,5 +46,12 @@ The one-point craft deductions are intentional: compact metadata still relies on
 7. Reflowed native windows when display scale or work-area metrics change, preserving a reachable edge anchor.
 8. Restored strong preload typing, failure feedback, and persistence-before-broadcast ordering for tile settings.
 9. Removed the obsolete `react-grid-layout` runtime dependency and its unused transitives.
+10. Replaced the one-way size cycle with independent enlarge and shrink controls.
+11. Added non-destructive local overrides for every agenda item, including course notes, edit, hide, restore, and reset.
+12. Promoted quick captures into a complete Actions panel and added a calm information-monitoring panel for future QQ aggregation.
+13. Removed maintenance UI from the resident tile and moved backup, recovery, directories, logs, and restart controls into the tray menu.
+14. Added a one-way status fade beginning at 6.5 seconds with removal at 7 seconds and reduced-motion compliance.
+15. Replaced scenario-bound role, source, period, and shortcut copy with neutral labels while keeping configured content data-driven.
+16. Added a date-grouped future overview with direct editing while preserving the compact “next items” scan path.
 
 No score-blocking finding remains. Evidence-run binding is intentionally deferred until the implementation source roots are committed; the official gate refuses to bind dirty source roots by design.

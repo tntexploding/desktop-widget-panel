@@ -1,3 +1,5 @@
+export const AGENDA_OVERVIEW_ITEM_LIMIT = 60;
+
 // ElectronAPI 完整类型（与 preload/index.ts 一一对应）
 export interface ElectronAPI {
   platform: string;
@@ -5,15 +7,8 @@ export interface ElectronAPI {
   getAssistantTileSnapshot: () => Promise<AssistantTileSnapshot>;
   updateAssistantTile: (patch: AssistantTileUpdateRequest) => Promise<AssistantTileSnapshot>;
   onAssistantTileSnapshot: (callback: (data: AssistantTileSnapshot) => void) => () => void;
-  // 桌面常驻运行与运维
-  getDesktopRuntimeSnapshot: () => Promise<DesktopRuntimeSnapshot>;
-  updateDesktopRuntimeSettings: (patch: Partial<DesktopRuntimeSettings>) => Promise<DesktopRuntimeUpdateResult>;
-  createDesktopBackup: () => Promise<DesktopBackupResult>;
-  revealDesktopRuntimePath: (target: 'data' | 'backups' | 'logs') => Promise<{ success: boolean; error?: string }>;
-  restartDesktopApp: () => Promise<{ success: boolean }>;
+  // 桌面运行异常由渲染进程回报；维护操作集中在系统托盘。
   reportRendererError: (data: { message: string; stack?: string; source?: string }) => Promise<{ success: boolean }>;
-  onDesktopRuntimeSnapshot: (callback: (data: DesktopRuntimeSnapshot) => void) => () => void;
-  onOpenRuntimeCenter: (callback: () => void) => () => void;
   // 主动提醒与快捷执行
   getAssistantControlSnapshot: () => Promise<AssistantControlSnapshot>;
   updateAssistantControlSettings: (patch: UpdateAssistantControlSettingsRequest) => Promise<AssistantControlSnapshot>;
@@ -79,6 +74,9 @@ export interface ElectronAPI {
   getStoragePath: () => Promise<string>;
   // 个人助理：统一日程
   getAgendaSnapshot: (options?: { upcomingCount?: number }) => Promise<AgendaSnapshot>;
+  updateAgendaItem: (request: UpdateAgendaItemRequest) => Promise<AgendaItemMutationResult>;
+  setAgendaItemHidden: (itemId: string, hidden: boolean) => Promise<AgendaItemMutationResult>;
+  resetAgendaItem: (itemId: string) => Promise<AgendaItemMutationResult>;
   // 个人助理：本地行动收件箱
   getAssistantActionSnapshot: (options?: AssistantActionSnapshotOptions) => Promise<AssistantActionSnapshot>;
   createAssistantAction: (request: CreateAssistantActionRequest) => Promise<AssistantActionMutationResult>;
@@ -214,6 +212,7 @@ export interface DesktopBackupResult {
 
 export interface AgendaItem {
   id: string;
+  seriesId: string;
   source: 'course' | 'manual';
   title: string;
   description?: string;
@@ -224,7 +223,27 @@ export interface AgendaItem {
   weekday?: number;
   period?: string;
   week?: number;
+  note?: string;
+  unifiedNote?: string;
+  customized?: boolean;
+  hidden?: boolean;
   ongoing: boolean;
+}
+
+export interface UpdateAgendaItemRequest {
+  id: string;
+  title: string;
+  start: string;
+  end: string;
+  location?: string;
+  teacher?: string;
+  note?: string;
+  unifiedNote?: string;
+}
+
+export interface AgendaItemMutationResult {
+  item: AgendaItem | null;
+  snapshot: AgendaSnapshot;
 }
 
 export interface AgendaSnapshot {
@@ -238,6 +257,7 @@ export interface AgendaSnapshot {
   };
   next: AgendaItem | null;
   upcoming: AgendaItem[];
+  hidden: AgendaItem[];
   warnings: string[];
 }
 

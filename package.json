@@ -13,14 +13,15 @@
     "dev": "concurrently \"npm run dev:react\" \"npm run dev:electron\"",
     "dev:react": "vite",
     "dev:electron": "node scripts/dev-electron.js",
-    "build": "npm run build:main && npm run build:renderer",
+    "build": "npm run build:main && npm run typecheck:renderer && npm run build:renderer",
     "build:main": "tsc -p tsconfig.main.json",
     "build:renderer": "vite build",
+    "typecheck:renderer": "tsc -p tsconfig.json",
     "pack:win": "npm run build && electron-builder --win dir",
     "dist:win": "npm run build && electron-builder --win nsis",
     "relay:start": "node services/brief-relay/server.js",
     "start": "electron .",
-    "test": "npm run build:main && node --test tests/*.test.cjs"
+    "test": "npm run build:main && npm run typecheck:renderer && node --test tests/*.test.cjs"
   },
   "dependencies": {
     "react": "^18.2.0",
