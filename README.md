@@ -132,7 +132,7 @@ npm run verify:package
 - `npm test`：编译主进程、独立检查渲染器 TypeScript，并运行服务与安全测试。
 - `npm run build`：执行两套 TypeScript 检查并生成渲染器生产构建。
 - `npm run verify:desktop`：生产构建与隔离 Electron 界面、IPC、恢复及生命周期回归。
-- `npm run pack:stable` / `npm run dist:stable`：在 `release/local-stable/` 生成免安装目录或 NSIS 安装包。
+- `npm run pack:stable` / `npm run dist:stable`：在 `release/local-stable/` 生成免安装目录或 NSIS 安装包。本地打包命令显式关闭 Release 发布，CI 只保留工作流构件。
 - `npm run verify:package`：检查实际 ASAR、安全开关及打包程序的事项写入和正常退出，需要先生成稳定版免安装目录或安装包。
 - `npm run verify:launcher`：在本机 Windows 验证 CMD / npm 启动不附着控制台、控制台宿主退出后应用仍运行，以及正常停止；使用隔离合成数据，需要已有打包程序。
 - [Windows CI](.github/workflows/local-stable.yml)执行服务测试、原生回归、打包与生产包回归，保留 14 天验证报告和安装包构件，不自动发布版本。启动器控制台回归单独在本机执行。
