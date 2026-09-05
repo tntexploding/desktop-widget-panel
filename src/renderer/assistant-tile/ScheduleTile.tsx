@@ -799,9 +799,6 @@ function ScheduleTile(props: ScheduleTileProps) {
               {panel === 'focus' && (
                 <FocusPanel
                   error={actionsError}
-                  onCreate={onCreateAction}
-                  onUpdate={onUpdateAction}
-                  onUpdateFocus={onUpdateFocus}
                   snapshot={actions}
                 />
               )}
@@ -812,6 +809,7 @@ function ScheduleTile(props: ScheduleTileProps) {
                   error={actionsError}
                   onCreate={onCreateAction}
                   onUpdate={onUpdateAction}
+                  onUpdateFocus={onUpdateFocus}
                   snapshot={actions}
                 />
               )}

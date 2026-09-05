@@ -1,7 +1,7 @@
 {
   "name": "desktop-console",
   "productName": "DesktopConsole",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Personal resident desktop assistant for local information aggregation and action workflows.",
   "author": "DesktopConsole Contributors",
   "private": true,
@@ -20,12 +20,15 @@
     "pack:win": "npm run build && electron-builder --win dir",
     "dist:win": "npm run build && electron-builder --win nsis",
     "relay:start": "node services/brief-relay/server.js",
-    "start": "electron .",
+    "start": "powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts/desktop-console.ps1 -Action start",
     "test": "npm run build:main && npm run typecheck:renderer && node --test tests/*.test.cjs",
     "verify:desktop": "npm run build && node scripts/verify-desktop.cjs",
     "pack:stable": "npm run build && electron-builder --win dir --config.directories.output=release/local-stable",
     "dist:stable": "npm run build && electron-builder --win nsis --config.directories.output=release/local-stable",
-    "verify:package": "node scripts/verify-packaged.cjs"
+    "verify:package": "node scripts/verify-packaged.cjs",
+    "stop": "powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts/desktop-console.ps1 -Action stop",
+    "preview": "electron .",
+    "verify:launcher": "node scripts/verify-launcher.cjs"
   },
   "dependencies": {
     "react": "^18.2.0",

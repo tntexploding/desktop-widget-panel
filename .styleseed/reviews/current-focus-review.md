@@ -2,6 +2,8 @@
 
 Date: 2026-09-05
 
+后续界面调整：当前关注已改为只读展示，原有录入、编辑和事项操作统一归入事项页；关注数量和进行中标记也在事项页设置。下列评分和截图保留为调整前的历史记录，不代表当前界面的复核结果。
+
 Artifact: `attention-spine`
 
 Rule set: `consumer-service × product-ui × ai-assistant/detail × calm-consumer × quiet-mineral × minimal-mono`

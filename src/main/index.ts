@@ -58,7 +58,6 @@ import {
   restoreAssistantTileBounds,
   loadAssistantTilePreferences,
   saveAssistantTilePreferences,
-  snapAssistantTileBounds,
 } from './assistant-tile-state';
 import {
   APP_RENDERER_HOST,
@@ -1469,12 +1468,19 @@ function createWindowForDisplay(display: Electron.Display, show = !shouldStartHi
       if (win.isDestroyed()) return;
       const currentDisplay = screen.getAllDisplays().find((candidate) => candidate.id === display.id);
       if (!currentDisplay) return;
-      const snappedBounds = snapAssistantTileBounds(win.getBounds(), currentDisplay.workArea);
+      const size = assistantTilePlacement(display.id)?.size || 'compact';
       const currentBounds = win.getBounds();
-      if (snappedBounds.x !== currentBounds.x || snappedBounds.y !== currentBounds.y) {
-        applyAssistantTileBounds(win, display.id, snappedBounds);
+      // Windows can round native bounds outward while moving at fractional DPI.
+      // Restore the selected DIP size before snapping so that rounding cannot
+      // accumulate or make the renderer larger than the native corner mask.
+      const snappedBounds = restoreAssistantTileBounds({
+        size, x: currentBounds.x, y: currentBounds.y,
+      }, currentDisplay.workArea);
+      if (snappedBounds.x !== currentBounds.x || snappedBounds.y !== currentBounds.y
+        || snappedBounds.width !== currentBounds.width || snappedBounds.height !== currentBounds.height) {
+        applyAssistantTileBounds(win, display.id, snappedBounds, size);
       }
-      persistAssistantTilePlacement(display.id, snappedBounds);
+      persistAssistantTilePlacement(display.id, snappedBounds, size);
     }, 120));
   });
 

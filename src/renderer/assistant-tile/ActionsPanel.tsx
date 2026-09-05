@@ -8,8 +8,9 @@ import type {
   AssistantActionBatchRequest,
   CreateAssistantActionRequest,
   UpdateAssistantActionRequest,
+  UpdateAssistantFocusRequest,
 } from '../../shared/types';
-import { CheckIcon, ChevronIcon, PlusIcon, WarningIcon } from './icons';
+import { CheckIcon, ChevronIcon, FocusIcon, PlusIcon, WarningIcon } from './icons';
 
 interface ActionsPanelProps {
   error: string;
@@ -18,6 +19,7 @@ interface ActionsPanelProps {
   onBatch: (request: AssistantActionBatchRequest) => Promise<boolean>;
   onCreate: (request: CreateAssistantActionRequest) => Promise<boolean>;
   onUpdate: (request: UpdateAssistantActionRequest) => Promise<boolean>;
+  onUpdateFocus: (request: UpdateAssistantFocusRequest) => Promise<boolean>;
 }
 
 function toLocalInput(value?: string): string {
@@ -45,7 +47,7 @@ function sourceLabel(action: AssistantAction): string {
   return '随时记录';
 }
 
-function ActionsPanel({ error, snapshot, onCreate, onUpdate, onQuery, onBatch }: ActionsPanelProps) {
+function ActionsPanel({ error, snapshot, onCreate, onUpdate, onUpdateFocus, onQuery, onBatch }: ActionsPanelProps) {
   const formId = useId();
   const [view, setView] = useState<AssistantActionStatus>('open');
   const [captureTitle, setCaptureTitle] = useState('');
@@ -94,6 +96,11 @@ function ActionsPanel({ error, snapshot, onCreate, onUpdate, onQuery, onBatch }:
     setSelected([]);
     setArmedOperation(null);
   }, [view, queryText, due, offset]);
+
+  const changeFocus = async (request: UpdateAssistantFocusRequest) => {
+    setBusy(true);
+    try { await onUpdateFocus(request); } finally { setBusy(false); }
+  };
 
   const changeView = (next: AssistantActionStatus) => {
     setView(next);
@@ -313,6 +320,22 @@ function ActionsPanel({ error, snapshot, onCreate, onUpdate, onQuery, onBatch }:
         </button>
       </form>}
 
+      {view === 'open' && (
+        <div className="actions-focus-rule">
+          <label htmlFor={formId + '-focus-limit'}>同时关注</label>
+          <select
+            aria-label="当前关注事项数量"
+            id={formId + '-focus-limit'}
+            disabled={!snapshot || busy}
+            onChange={event => void changeFocus({ limit: Number(event.target.value) })}
+            value={snapshot?.focus.limit || 3}
+          >
+            {[1, 2, 3, 4, 5].map(limit => <option key={limit} value={limit}>{limit} 项</option>)}
+          </select>
+          <small>按优先级排序</small>
+        </div>
+      )}
+
       <div className="action-view-switch" role="group" aria-label="事项状态">
         {(['open', 'done', 'dismissed'] as const).map(status => (
           <button key={status} aria-pressed={view === status} onClick={() => changeView(status)} type="button">
@@ -381,6 +404,19 @@ function ActionsPanel({ error, snapshot, onCreate, onUpdate, onQuery, onBatch }:
                 </span>
                 {action.notes && <span className="action-note">{action.notes}</span>}
                 <span className="action-meta">{sourceLabel(action)} · {dueLabel(action.dueAt)}</span>
+                {view === 'open' && snapshot?.focus.currentActionIds.includes(action.id) && (
+                  <button
+                    aria-label={(snapshot.focus.activeActionId === action.id ? '取消进行中 ' : '设为进行中 ') + action.title}
+                    aria-pressed={snapshot.focus.activeActionId === action.id}
+                    className="action-focus-toggle"
+                    disabled={busy || loadingPage}
+                    onClick={() => void changeFocus({ activeActionId: snapshot.focus.activeActionId === action.id ? null : action.id })}
+                    type="button"
+                  >
+                    <FocusIcon />
+                    <span>{snapshot.focus.activeActionId === action.id ? '正在进行' : '设为进行中'}</span>
+                  </button>
+                )}
               </div>
               <div className="action-row-controls">
                 <label className="action-selection">

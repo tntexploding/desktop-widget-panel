@@ -68,7 +68,8 @@ async function waitList(count) {
 }
 async function main() {
   desktop = await _electron.launch({
-    executablePath: require('electron'), args: [root, '--user-data-dir=' + profile],
+    // Fractional DPI exposes native size rounding during window moves, even on 100% CI displays.
+    executablePath: require('electron'), args: [root, '--user-data-dir=' + profile, '--force-device-scale-factor=1.25'],
     cwd: root, env, timeout: 30000,
   });
   desktop.process().stderr.on('data', data => fs.appendFileSync(path.join(run, 'electron-stderr.log'), data));
@@ -213,6 +214,37 @@ async function main() {
   await api('getAssistantControlSnapshot');
   report.geometry = geometry;
   check('resume and display metric events clamp native window into work area');
+  for (const [size, width, height] of [['collapsed', 48, 48], ['compact', 320, 112], ['expanded', 400, 520]]) {
+    await api('updateAssistantTile', { size });
+    await page.waitForFunction(size => document.querySelector('.assistant-tile')?.dataset.size === size, size);
+    for (let move = 0; move < 4; move += 1) {
+      await desktop.evaluate(({ BrowserWindow, screen }, move) => {
+        const win = BrowserWindow.getAllWindows()[0];
+        const area = screen.getDisplayMatching(win.getBounds()).workArea;
+        // Off-grid positions exercise native DIP rounding before the moved handler snaps.
+        win.setPosition(area.x + 123 + move * 17, area.y + 161 + move * 17, false);
+        win.emit('moved');
+      }, move);
+      await new Promise(resolve => setTimeout(resolve, 250));
+      const actual = await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getBounds());
+      assert.equal(actual.width, width, size + ' width must not grow after snapping');
+      assert.equal(actual.height, height, size + ' height must not grow after snapping');
+    }
+    // Repair size drift even when the position already sits on the snap grid.
+    await desktop.evaluate(({ BrowserWindow }, { width, height }) => {
+      const win = BrowserWindow.getAllWindows()[0];
+      win.setBounds({ width: width + 4, height: height + 4 });
+      win.emit('moved');
+    }, { width, height });
+    await new Promise(resolve => setTimeout(resolve, 250));
+    const actual = await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getBounds());
+    assert.equal(actual.width, width);
+    assert.equal(actual.height, height);
+    const viewport = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+    assert.deepEqual(viewport, { width, height }, 'renderer must match the selected size and native corner mask');
+    await screenshot('snap-' + size);
+  }
+  check('fractional-DPI snapping preserves all three tile sizes and repairs drift at an aligned position');
   assert.deepEqual(report.errors, []);
   await desktop.close();
   desktop = null;

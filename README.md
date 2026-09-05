@@ -11,7 +11,7 @@
 
 DesktopConsole 是一款面向个人长期使用的 Windows 常驻桌面助手。当前版本采用 Attention Spine 形态：在所选显示器上运行少量安静的桌面磁贴，通过图标、卡片和完全展开三种尺寸承载日程、当前关注、事项与信息监控。
 
-> 当前为本地稳定版 **1.0.0**，本地主干转入维护；验收与后续范围见[本地稳定版与维护边界](docs/本地稳定版与维护边界.md)。QQ 保持冻结，云端、设备、模型为独立扩展。
+> 当前为本地观察版本 **1.0.1**，本地主干转入长期使用与缺陷维护；验收与后续范围见[本地稳定版与维护边界](docs/本地稳定版与维护边界.md)。QQ 保持冻结，云端、设备、模型为独立扩展。
 >
 > 当前默认界面已经不再使用旧版 24 列网格仪表盘。旧磁贴、任务和插件代码暂时作为兼容基础保留，但不属于当前默认产品入口。当前能力与维护范围见[当前项目边界](docs/当前项目边界.md)。
 
@@ -22,7 +22,7 @@ DesktopConsole 是一款面向个人长期使用的 Windows 常驻桌面助手�
 | 图标磁贴 | 显示当前注意力状态；点击放大到卡片 |
 | 卡片磁贴 | 优先显示标记的进行中事项；当前关注无标记时显示时钟；其他情况显示日程或短暂提示 |
 | 完全展开 → 日程 | 下一项、提醒、最多 8 项近期安排；详细管理进入独立设置窗口 |
-| 完全展开 → 当前关注 | 同一事项集合的优先视图；默认关注前 3 项、其余排队，可标记一项进行中 |
+| 完全展开 → 当前关注 | 同一事项集合的只读优先视图；默认展示前 3 项、其余排队，管理入口统一在事项页 |
 | 完全展开 → 事项 | 记录、编辑、优先级、计划时间、分页搜索、筛选、批量处理与删除恢复 |
 | 完全展开 → 信息 | 聚合状态、主题摘要、兴趣反馈、忽略和转为事项 |
 | 右上角设置 | 主题、提醒开关和两个经过校验的快捷目标 |
@@ -54,7 +54,7 @@ DesktopConsole 是一款面向个人长期使用的 Windows 常驻桌面助手�
 - 支持备注、0–100 综合优先级、计划时间、完成、恢复和删除。
 - 全量搜索与每页 20 条分页，按状态和时间筛选，支持批量完成/恢复/删除。
 - 已删除记录可以恢复或确认永久清理；2000 条上限不自动淘汰历史，满额明确拒绝新增。
-- 当前关注与事项共用记录；默认前 3 项正式关注，可设置为 1–5 项。完成、删除及优先级变更会同步重排，进行中标记只由用户指定。
+- 当前关注只读展示事项的优先级、进行中状态与排队列表。新增、编辑、完成、删除统一在事项页；关注数量（默认 3 项，可选 1–5 项）和进行中标记也在事项页管理。变更会同步重排，不自动标记进行中。
 - 日程与全部待处理事项生成持久化、去重的本地提醒，不受常驻 500 条快照限制。
 - 支持静默时段、稍后提醒、标记已处理和有限执行动作；稍后提醒使用设置中的默认时长。
 - 计划时间是到期提醒点，不自动创建日程。删除事项同时影响当前关注；处理单条提醒不会删除来源。完整含义见[当前版本语义与收口](docs/当前版本语义与收口.md)。
@@ -91,9 +91,22 @@ DesktopConsole 是一款面向个人长期使用的 Windows 常驻桌面助手�
 
 ### 使用本地稳定版
 
-构建完成后，运行 `release/local-stable/DesktopConsole-Setup-1.0.0-x64.exe` 安装，或运行 `release/local-stable/win-unpacked/DesktopConsole.exe` 使用免安装版。升级前先在托盘创建备份并正常退出旧实例；两个版本共用默认数据目录，启动新包不会替换已运行的旧实例。
+构建完成后，运行 `release/local-stable/DesktopConsole-Setup-1.0.1-x64.exe` 安装，或运行 `release/local-stable/win-unpacked/DesktopConsole.exe` 使用免安装版。升级前先在托盘创建备份并正常退出旧实例；两个版本共用默认数据目录，启动新包不会替换已运行的旧实例。
 
 当前采用未签名的本地手动安装与更新。安装包不随 Git 源码提交；可按下述命令构建，或从成功的 [Windows CI 运行](https://github.com/tntexploding/DesktopConsole/actions/workflows/local-stable.yml)下载构件。QQ、云端、设备和模型接入均不是本地使用的前置条件。
+
+### 启动与停止
+
+日常双击仓库根目录的 `Start-DesktopConsole.cmd` 启动、`Stop-DesktopConsole.cmd` 正常退出。也可以在项目目录执行：
+
+```powershell
+npm start
+npm stop
+```
+
+双击启动时，命令窗口会短暂出现，启动完成后自动关闭，应用继续独立驻留；从已有终端启动时，命令会立即返回，之后可关闭终端。停止命令通过单实例请求正常退出。关闭磁贴窗口只会收起到托盘，托盘的“退出”同样可以结束程序。
+
+首次使用需要先安装或运行 `npm run pack:stable` 生成程序。修改应用源码后先停止，再重新打包并启动；日常启动不编译源码。仅更新启动脚本无需重新打包，但要先停止旧实例再启动，让新启动方式生效。
 
 仓库名称为 `DesktopConsole`，npm 包标识为 `desktop-console`。既有个人数据仍位于 `%APPDATA%/桌面小组件面板/`，改名不迁移数据。仓库内容与历史身份的审核范围见[仓库隐私与命名](docs/仓库隐私与命名.md)。
 
@@ -105,7 +118,7 @@ Copy-Item config/personal.example.json config/personal.local.json
 npm run dev
 ```
 
-个人配置文件已被 Git 忽略。未准备真实信息源时，可以保持 QQ 与信息聚合关闭。
+个人配置文件已被 Git 忽略。未准备真实信息源时，可以保持 QQ 与信息聚合关闭。`npm run dev` 是需要保留终端的热更新开发模式；构建后可用 `npm run preview` 在前台调试 Electron。日常常驻使用上方的独立启动入口。
 
 ### 验证与构建
 
@@ -121,11 +134,12 @@ npm run verify:package
 - `npm run verify:desktop`：生产构建与隔离 Electron 界面、IPC、恢复及生命周期回归。
 - `npm run pack:stable` / `npm run dist:stable`：在 `release/local-stable/` 生成免安装目录或 NSIS 安装包。
 - `npm run verify:package`：检查实际 ASAR、安全开关及打包程序的事项写入和正常退出，需要先生成稳定版免安装目录或安装包。
-- [Windows CI](.github/workflows/local-stable.yml)执行服务测试、原生回归、打包与生产包回归，保留 14 天验证报告和安装包构件，不自动发布版本。
+- `npm run verify:launcher`：在本机 Windows 验证 CMD / npm 启动不附着控制台、控制台宿主退出后应用仍运行，以及正常停止；使用隔离合成数据，需要已有打包程序。
+- [Windows CI](.github/workflows/local-stable.yml)执行服务测试、原生回归、打包与生产包回归，保留 14 天验证报告和安装包构件，不自动发布版本。启动器控制台回归单独在本机执行。
 
-2026-09-05 本机验收：**116 项测试、15 项 Electron 回归、4 项生产包检查通过**。覆盖与限制见[稳定版验证记录](.styleseed/reviews/mainline-review.md)；远端结果以对应提交的 [GitHub Actions 记录](https://github.com/tntexploding/DesktopConsole/actions/workflows/local-stable.yml)为准。
+2026-09-05 本机 1.0.1 验收：**116 项测试、16 项 Electron 回归、4 项生产包检查、5 项独立启动器回归通过**，原失败的提醒用例在 UTC 与 Asia/Shanghai 下分别通过。覆盖与限制见[观察版本验证记录](.styleseed/reviews/observation-1.0.1-review.md)；远端结果以对应提交的 [GitHub Actions 记录](https://github.com/tntexploding/DesktopConsole/actions/workflows/local-stable.yml)为准。
 
-仓库内的 `Start-DesktopConsole.cmd` 与 `Stop-DesktopConsole.cmd` 用于启动或正常退出打包版。脚本优先使用 `release/local-stable/win-unpacked/DesktopConsole.exe`，其次为旧 `release/win-unpacked/` 和当前用户的默认安装位置；停止通过单实例 `--shutdown` 请求完成，不强杀进程。脚本不会编译源码，修改后需重新打包才会更新它启动的程序。
+`npm start` / `npm stop` 与两个 CMD 脚本共用同一启动器。程序查找顺序为 `release/local-stable/win-unpacked/DesktopConsole.exe`、旧 `release/win-unpacked/`、当前用户的默认安装位置；停止通过单实例 `--shutdown` 请求完成，不强杀进程。
 
 ## 配置
 
@@ -209,7 +223,8 @@ React 渲染器
 - [QQ群信息聚合 V1](docs/QQ群信息聚合V1.md)
 - [今日简报与设备投影 V1](docs/今日简报与设备投影V1.md)
 - [云端简报中继 V1](docs/云端简报中继V1.md)
-- [稳定版验证记录](.styleseed/reviews/mainline-review.md)
+- [1.0.1 观察版本验证记录](.styleseed/reviews/observation-1.0.1-review.md)
+- [1.0.0 历史验证记录](.styleseed/reviews/mainline-review.md)
 - 历史阶段：[V0.2 常驻运行](docs/V0.2常驻运行与维护.md) · [V0.3 主动提醒](docs/V0.3主动提醒与快捷执行.md) · [V0.4 执行闭环](docs/V0.4个人执行闭环.md) · [V0.5 设备投影](docs/V0.5可信设备投影.md) · [V0.6 自动同步](docs/V0.6有界自动同步.md)
 - 旧入口参考：[API 磁贴](docs/API磁贴使用指南.md) · [插件开发](docs/插件开发指南.md) · [配置诊断与聚合实验室](docs/配置诊断与聚合实验室.md)
 

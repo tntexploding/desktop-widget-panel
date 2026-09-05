@@ -5,7 +5,8 @@ const os = require('node:os');
 const path = require('node:path');
 const { AssistantActionService } = require('../dist/main/assistant-action-service');
 const { AssistantControlService } = require('../dist/main/assistant-control-service');
-const now = new Date('2026-09-05T08:00:00+08:00');
+// Keep the delivery fixture outside default quiet hours in every host timezone.
+const now = new Date(2026, 8, 5, 8, 0, 0, 0);
 
 function seed(count) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'desktop-console-action-management-'));
