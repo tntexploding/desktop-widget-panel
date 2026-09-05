@@ -107,6 +107,31 @@ test('delivered reminders can be snoozed and delivered again without duplicating
   }
 });
 
+test('omitted snooze duration uses the configured default and waits until that time', async () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'desktop-console-assistant-default-snooze-'));
+  const now = localDate(8, 50);
+  const agendaItems = [{
+    id: 'course-default-snooze', source: 'course', title: 'Configured reminder',
+    start: localDate(9, 5).toISOString(), end: localDate(10, 0).toISOString(), ongoing: false,
+  }];
+  const notifications = [];
+  try {
+    const service = createService(directory, agendaItems, [], notifications);
+    await service.updateSettings({ reminders: { defaultSnoozeMinutes: 25 } }, now);
+    const delivered = await service.refresh(now, true);
+    assert.equal(notifications.length, 1);
+    const snoozed = await service.snooze(delivered.reminders.recent[0].id, undefined, now);
+    assert.equal(snoozed.reminders.pending[0].status, 'snoozed');
+    assert.equal(snoozed.reminders.pending[0].snoozedUntil, localDate(9, 15).toISOString());
+    await service.refresh(localDate(9, 14), true);
+    assert.equal(notifications.length, 1);
+    await service.refresh(localDate(9, 15), true);
+    assert.equal(notifications.length, 2);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 test('every reminder in a delivery batch emits even when the recent UI list is truncated', async () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'desktop-console-assistant-batch-'));
   const now = localDate(8, 50);

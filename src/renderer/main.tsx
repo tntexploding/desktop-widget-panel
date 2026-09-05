@@ -1,9 +1,12 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
+import SettingsApp from './settings/SettingsApp';
+
+const isSettingsRoute = ['/settings', '/settings/'].includes(window.location.pathname);
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <App />
+    {isSettingsRoute ? <SettingsApp /> : <App />}
   </React.StrictMode>
 );

@@ -325,7 +325,7 @@ function quickActionStatus(
   configured: boolean,
   detail: string,
 ): AssistantQuickActionStatus {
-  return { key, label: key === 'codex' ? '打开本地工具' : '打开常用链接', available, configured, detail };
+  return { key, label: key === 'codex' ? 'Codex' : 'Bilibili', available, configured, detail };
 }
 
 export class AssistantControlService extends EventEmitter {
@@ -500,8 +500,8 @@ export class AssistantControlService extends EventEmitter {
           Boolean(codexTarget),
           codexConfigured,
           codexTarget
-            ? (configuredCodexAvailable ? '使用已配置目标' : codexConfigured ? '已配置目标不可用，当前回退到自动识别' : '已自动识别本地工具')
-            : '未找到本地工具，可在设置中指定可执行文件或快捷方式',
+            ? (configuredCodexAvailable ? '使用已配置目标' : codexConfigured ? '已配置目标不可用，当前回退到自动识别' : '已自动识别 Codex')
+            : '未找到 Codex，可在设置中指定可执行文件或快捷方式',
         ),
         entertainment: quickActionStatus(
           'entertainment',
@@ -537,10 +537,20 @@ export class AssistantControlService extends EventEmitter {
     } catch (error: any) {
       warnings.push(`提醒层读取行动失败：${error?.message || '未知错误'}`);
       actions = {
-        schemaVersion: 1,
+        schemaVersion: 2,
         generatedAt: now.toISOString(),
         actions: [],
-        counts: { open: 0, unscheduled: 0, scheduled: 0, overdue: 0, done: 0, dismissed: 0 },
+        focus: { limit: 3, currentActionIds: [], queuedActionIds: [] },
+        counts: {
+          open: 0,
+          unscheduled: 0,
+          scheduled: 0,
+          overdue: 0,
+          done: 0,
+          dismissed: 0,
+          focused: 0,
+          queued: 0,
+        },
       };
     }
     const seeds = [
@@ -628,14 +638,14 @@ export class AssistantControlService extends EventEmitter {
     }
     if (Object.prototype.hasOwnProperty.call(quickActionPatch, 'codexTarget')) {
       const target = boundedText(quickActionPatch.codexTarget, 4096);
-      if (target && !path.isAbsolute(target)) throw new Error('本地工具目标必须使用绝对路径');
+      if (target && !path.isAbsolute(target)) throw new Error('Codex 目标必须使用绝对路径');
       if (target && !['.exe', '.lnk'].includes(path.extname(target).toLowerCase())) {
-        throw new Error('本地工具目标仅支持 exe 或 lnk 快捷方式');
+        throw new Error('Codex 目标仅支持 exe 或 lnk 快捷方式');
       }
     }
     if (Object.prototype.hasOwnProperty.call(quickActionPatch, 'entertainmentUrl')
       && !normalizeHttpUrl(quickActionPatch.entertainmentUrl, { httpsOnlyForRemote: true })) {
-      throw new Error('常用链接必须是 HTTPS 地址或本机 HTTP 地址');
+      throw new Error('Bilibili 链接必须是 HTTPS 地址或本机 HTTP 地址');
     }
     if (Object.prototype.hasOwnProperty.call(globalShortcutPatch, 'accelerator')
       && (typeof globalShortcutPatch.accelerator !== 'string'

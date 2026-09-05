@@ -16,6 +16,10 @@ export interface ElectronAPI {
   dismissAssistantReminder: (reminderId: string) => Promise<AssistantReminderMutationResult>;
   executeAssistantReminderAction: (request: AssistantReminderActionRequest) => Promise<AssistantReminderActionResult>;
   executeAssistantQuickAction: (action: AssistantQuickActionKey) => Promise<AssistantQuickActionResult>;
+  getQuickLaunchSnapshot: () => Promise<QuickLaunchSnapshot>;
+  executeQuickLaunchItem: (itemId: string) => Promise<QuickLaunchResult>;
+  openSettingsSection: (section: SettingsSectionTarget) => Promise<{ success: boolean; error?: string }>;
+  onQuickLaunchSnapshot: (callback: (data: QuickLaunchSnapshot) => void) => () => void;
   onAssistantControlSnapshot: (callback: (data: AssistantControlSnapshot) => void) => () => void;
   onOpenAssistantCenter: (callback: (data: AssistantCenterOpenRequest) => void) => () => void;
   // 系统监控
@@ -79,8 +83,11 @@ export interface ElectronAPI {
   resetAgendaItem: (itemId: string) => Promise<AgendaItemMutationResult>;
   // 个人助理：本地行动收件箱
   getAssistantActionSnapshot: (options?: AssistantActionSnapshotOptions) => Promise<AssistantActionSnapshot>;
+  queryAssistantActions: (request: AssistantActionQuery) => Promise<AssistantActionPage>;
+  batchUpdateAssistantActions: (request: AssistantActionBatchRequest) => Promise<{ snapshot: AssistantActionSnapshot }>;
   createAssistantAction: (request: CreateAssistantActionRequest) => Promise<AssistantActionMutationResult>;
   updateAssistantAction: (request: UpdateAssistantActionRequest) => Promise<AssistantActionMutationResult>;
+  updateAssistantFocus: (request: UpdateAssistantFocusRequest) => Promise<AssistantActionSnapshot>;
   openAssistantActionTarget: (actionId: string) => Promise<AssistantActionTargetOpenResult>;
   onAssistantActionSnapshot: (callback: (data: AssistantActionSnapshot) => void) => () => void;
   // 个人助理：今日简报与设备只读投影
@@ -117,6 +124,74 @@ export interface ElectronAPI {
   importAggregationSimulationSource: () => Promise<AggregationSimulationImportResult>;
   exportAggregationSimulation: (data: AggregationSimulationExport) => Promise<AggregationSimulationExportResult>;
 }
+
+export type ConfigurationPathKind =
+  | 'schedule-file'
+  | 'executable'
+  | 'shortcut'
+  | 'script'
+  | 'directory';
+
+export interface ConfigurationPathPickerResult {
+  success: boolean;
+  cancelled?: boolean;
+  path?: string;
+  error?: string;
+}
+
+export type ConfigurationConnectionKind = 'agenda' | 'qq' | 'relay';
+
+export interface ConfigurationConnectionTestResult {
+  kind: ConfigurationConnectionKind;
+  success: boolean;
+  status: 'ready' | 'attention' | 'blocked';
+  summary: string;
+  details: string[];
+  safety: {
+    processMutation: false;
+    networkScope: 'none' | 'localhost-only' | 'configured-endpoint';
+  };
+}
+
+export interface SettingsAPI {
+  reportRendererError: (
+    data: { message: string; stack?: string; source?: string },
+  ) => Promise<{ success: boolean }>;
+  getTheme: () => Promise<AssistantThemeMode>;
+  getConfigurationSnapshot: (
+    options?: ConfigurationSnapshotOptions,
+  ) => Promise<ConfigurationSnapshot>;
+  savePersonalConfig: (draft: PersonalConfigDraft) => Promise<SavePersonalConfigResult>;
+  revealPersonalConfig: () => Promise<{ success: boolean; error?: string }>;
+  pickConfigurationPath: (
+    kind: ConfigurationPathKind,
+  ) => Promise<ConfigurationPathPickerResult>;
+  testConfigurationConnection: (
+    kind: ConfigurationConnectionKind,
+    draft: PersonalConfigDraft,
+  ) => Promise<ConfigurationConnectionTestResult>;
+  getAssistantControlSnapshot: () => Promise<AssistantControlSnapshot>;
+  updateAssistantControlSettings: (
+    patch: UpdateAssistantControlSettingsRequest,
+  ) => Promise<AssistantControlSnapshot>;
+  getAgendaSnapshot: (options?: { upcomingCount?: number }) => Promise<AgendaSnapshot>;
+  updateAgendaItem: (request: UpdateAgendaItemRequest) => Promise<AgendaItemMutationResult>;
+  setAgendaItemHidden: (itemId: string, hidden: boolean) => Promise<AgendaItemMutationResult>;
+  resetAgendaItem: (itemId: string) => Promise<AgendaItemMutationResult>;
+  getManualAgendaEvents: () => Promise<ManualAgendaEventsSnapshot>;
+  createManualAgendaEvent: (
+    request: CreateManualAgendaEventRequest,
+  ) => Promise<ManualAgendaEventMutationResult>;
+  updateManualAgendaEvent: (
+    request: UpdateManualAgendaEventRequest,
+  ) => Promise<ManualAgendaEventMutationResult>;
+  deleteManualAgendaEvent: (eventId: string) => Promise<ManualAgendaEventMutationResult>;
+  getQQRuntimeStatus: () => Promise<QQRuntimeStatus>;
+  onQQRuntimeStatus: (callback: (data: QQRuntimeStatus) => void) => () => void;
+  onNavigate: (callback: (section: SettingsSectionTarget) => void) => () => void;
+}
+
+export type SettingsSectionTarget = 'agenda' | 'assistant';
 
 export type AssistantTileSize = 'collapsed' | 'compact' | 'expanded';
 export type AssistantThemeMode = 'system' | 'light' | 'dark';
@@ -261,6 +336,44 @@ export interface AgendaSnapshot {
   warnings: string[];
 }
 
+export type ManualAgendaRecurrence = 'none' | 'daily' | 'weekly' | 'monthly' | 'yearly';
+
+export interface ManualAgendaEvent {
+  id: string;
+  title: string;
+  description?: string;
+  start: string;
+  end: string;
+  recurrence: ManualAgendaRecurrence;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateManualAgendaEventRequest {
+  title: string;
+  description?: string;
+  start: string;
+  end: string;
+  recurrence: ManualAgendaRecurrence;
+}
+
+export interface UpdateManualAgendaEventRequest extends CreateManualAgendaEventRequest {
+  id: string;
+}
+
+export interface ManualAgendaEventsSnapshot {
+  schemaVersion: 1;
+  generatedAt: string;
+  events: ManualAgendaEvent[];
+  warning?: string;
+}
+
+export interface ManualAgendaEventMutationResult {
+  event: ManualAgendaEvent | null;
+  events: ManualAgendaEventsSnapshot;
+  agenda: AgendaSnapshot;
+}
+
 export interface AssistantReminderSettings {
   enabled: boolean;
   agendaEnabled: boolean;
@@ -276,6 +389,33 @@ export interface AssistantReminderSettings {
 export interface AssistantQuickActionSettings {
   codexTarget: string;
   entertainmentUrl: string;
+}
+
+export type QuickLaunchItemType = 'codex' | 'application' | 'url';
+
+export interface QuickLaunchItemConfig {
+  id: string;
+  label: string;
+  type: QuickLaunchItemType;
+  target: string;
+}
+
+export interface QuickLaunchItemStatus {
+  id: string;
+  label: string;
+  type: QuickLaunchItemType;
+  available: boolean;
+  detail: string;
+}
+
+export interface QuickLaunchSnapshot {
+  generatedAt: string;
+  items: QuickLaunchItemStatus[];
+}
+
+export interface QuickLaunchResult {
+  success: boolean;
+  error?: string;
 }
 
 export const ASSISTANT_GLOBAL_SHORTCUT_OPTIONS = [
@@ -416,6 +556,8 @@ export interface AssistantCenterOpenRequest {
   reminderId?: string;
 }
 
+export const ASSISTANT_ACTION_SNAPSHOT_LIMIT = 500;
+
 export type AssistantActionStatus = 'open' | 'done' | 'dismissed';
 export type AssistantActionPriority = 'high' | 'medium' | 'low';
 export type AssistantActionSource = 'manual' | 'aggregation' | 'aggregation-simulation';
@@ -431,6 +573,7 @@ export interface AssistantAction {
   notes?: string;
   status: AssistantActionStatus;
   priority: AssistantActionPriority;
+  priorityScore: number;
   source: AssistantActionSource;
   sourceId?: string;
   sourceLabel?: string;
@@ -445,6 +588,7 @@ export interface CreateAssistantActionRequest {
   title: string;
   notes?: string;
   priority?: AssistantActionPriority;
+  priorityScore?: number;
   source?: AssistantActionSource;
   sourceId?: string;
   sourceLabel?: string;
@@ -458,8 +602,34 @@ export interface UpdateAssistantActionRequest {
   notes?: string;
   status?: AssistantActionStatus;
   priority?: AssistantActionPriority;
+  priorityScore?: number;
   dueAt?: string | null;
   target?: AssistantActionTarget | null;
+}
+
+export interface UpdateAssistantFocusRequest {
+  limit?: number;
+  activeActionId?: string | null;
+}
+
+export interface AssistantActionQuery {
+  status?: AssistantActionStatus;
+  query?: string;
+  due?: 'all' | 'scheduled' | 'unscheduled' | 'overdue';
+  offset?: number;
+  limit?: number;
+}
+
+export interface AssistantActionPage {
+  actions: AssistantAction[];
+  total: number;
+  offset: number;
+  limit: number;
+}
+
+export interface AssistantActionBatchRequest {
+  ids: string[];
+  operation: 'complete' | 'restore' | 'dismiss' | 'purge';
 }
 
 export interface AssistantActionSnapshotOptions {
@@ -469,9 +639,15 @@ export interface AssistantActionSnapshotOptions {
 }
 
 export interface AssistantActionSnapshot {
-  schemaVersion: 1;
+  schemaVersion: 2;
   generatedAt: string;
   actions: AssistantAction[];
+  focus: {
+    limit: number;
+    activeActionId?: string;
+    currentActionIds: string[];
+    queuedActionIds: string[];
+  };
   counts: {
     open: number;
     unscheduled: number;
@@ -479,6 +655,8 @@ export interface AssistantActionSnapshot {
     overdue: number;
     done: number;
     dismissed: number;
+    focused: number;
+    queued: number;
   };
   persistenceWarning?: string;
 }
@@ -836,6 +1014,9 @@ export interface DiagnosticCheck {
 }
 
 export interface PersonalConfigDraft {
+  quickLaunch: {
+    items: QuickLaunchItemConfig[];
+  };
   agenda: {
     term: {
       id: string;
@@ -1025,6 +1206,7 @@ export interface AggregationSimulationExportResult {
 declare global {
   interface Window {
     electronAPI?: ElectronAPI;
+    settingsAPI?: SettingsAPI;
   }
 }
 

@@ -4,6 +4,10 @@
     {
       "id": "attention-spine",
       "config": "attention-spine.json"
+    },
+    {
+      "id": "settings-sources",
+      "config": "settings-sources.json"
     }
   ]
 }

@@ -207,3 +207,49 @@ test('task boundary preserves explicit automation while rejecting malformed sche
     triggerType: 'interval', triggerInterval: 60,
   })]));
 });
+
+test('settings window preload exposes only configuration and read-only source diagnostics', () => {
+  const projectRoot = path.join(__dirname, '..');
+  const preload = fs.readFileSync(path.join(projectRoot, 'src', 'preload', 'settings.ts'), 'utf8');
+  const invokeChannels = [...preload.matchAll(/ipcRenderer\.invoke\('([^']+)'/g)]
+    .map((match) => match[1])
+    .sort();
+  assert.deepEqual(invokeChannels, [
+    'agenda:createManualEvent',
+    'agenda:deleteManualEvent',
+    'agenda:getManualEvents',
+    'agenda:getSnapshot',
+    'agenda:resetItem',
+    'agenda:setItemHidden',
+    'agenda:updateItem',
+    'agenda:updateManualEvent',
+    'assistantControl:getSnapshot',
+    'assistantControl:updateSettings',
+    'configuration:getSnapshot',
+    'configuration:pickPath',
+    'configuration:reveal',
+    'configuration:save',
+    'configuration:testConnection',
+    'desktopRuntime:reportRendererError',
+    'qqRuntime:getStatus',
+    'settings:getTheme',
+  ]);
+
+  for (const forbiddenChannel of [
+    'qqRuntime:switchMode',
+    'qq:sendMessage',
+    'launcher:launch',
+    'task:run',
+    'plugins:reload',
+    'aggregation:refresh',
+    'assistantBrief:publish',
+  ]) {
+    assert.equal(preload.includes(forbiddenChannel), false, forbiddenChannel);
+  }
+  assert.match(preload, /subscribe<QQRuntimeStatus>\('qq-runtime-status'/);
+  assert.match(preload, /subscribe<SettingsSectionTarget>\('settings-navigate'/);
+
+  const protocolSource = fs.readFileSync(path.join(projectRoot, 'src', 'main', 'renderer-protocol.ts'), 'utf8');
+  assert.match(protocolSource, /'\/settings'/);
+  assert.match(protocolSource, /'\/index\.html'/);
+});

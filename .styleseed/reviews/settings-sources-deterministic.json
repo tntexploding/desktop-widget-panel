@@ -1,0 +1,618 @@
+{
+  "detectorRevision": "styleseed-check-v1",
+  "inventoryHash": "sha256:5367ff4f082b19bb01e95e792051fd0122407709407ee3e0a3c806985106aa08",
+  "findings": [
+    {
+      "id": "SS002",
+      "file": "src/renderer/settings/SettingsApp.css",
+      "line": 17,
+      "evidence": "height: 40px",
+      "severity": "warning",
+      "message": "Arbitrary pixel value found in a supported utility or CSS property.",
+      "fix": "Use the selected spacing or sizing token."
+    },
+    {
+      "id": "SS002",
+      "file": "src/renderer/settings/SettingsApp.css",
+      "line": 18,
+      "evidence": "width: 248px",
+      "severity": "warning",
+      "message": "Arbitrary pixel value found in a supported utility or CSS property.",
+      "fix": "Use the selected spacing or sizing token."
+    },
+    {
+      "id": "SS002",
+      "file": "src/renderer/settings/SettingsApp.css",
+      "line": 19,
+      "evidence": "width: 820px",
+      "severity": "warning",
+      "message": "Arbitrary pixel value found in a supported utility or CSS property.",
+      "fix": "Use the selected spacing or sizing token."
+    },
+    {
+      "id": "SS002",
+      "file": "src/renderer/settings/SettingsApp.css",
+      "line": 80,
+      "evidence": "height: 48px",
+      "severity": "warning",
+      "message": "Arbitrary pixel value found in a supported utility or CSS property.",
+      "fix": "Use the selected spacing or sizing token."
+    },
+    {
+      "id": "SS002",
+      "file": "src/renderer/settings/SettingsApp.css",
+      "line": 86,
+      "evidence": "width: 36px",
+      "severity": "warning",
+      "message": "Arbitrary pixel value found in a supported utility or CSS property.",
+      "fix": "Use the selected spacing or sizing token."
+    },
+    {
+      "id": "SS002",
+      "file": "src/renderer/settings/SettingsApp.css",
+      "line": 87,
+      "evidence": "height: 36px",
+      "severity": "warning",
+      "message": "Arbitrary pixel value found in a supported utility or CSS property.",
+      "fix": "Use the selected spacing or sizing token."
+    },
+    {
+      "id": "SS002",
+      "file": "src/renderer/settings/SettingsApp.css",
+      "line": 130,
+      "evidence": "height: 56px",
+      "severity": "warning",
+      "message": "Arbitrary pixel value found in a supported utility or CSS property.",
+      "fix": "Use the selected spacing or sizing token."
+    },
+    {
+      "id": "SS002",
+      "file": "src/renderer/settings/SettingsApp.css",
+      "line": 188,
+      "evidence": "height: 52px",
+      "severity": "warning",
+      "message": "Arbitrary pixel value found in a supported utility or CSS property.",
+      "fix": "Use the selected spacing or sizing token."
+    },
+    {
+      "id": "SS002",
+      "file": "src/renderer/settings/SettingsApp.css",
+      "line": 199,
+      "evidence": "width: 8px",
+      "severity": "warning",
+      "message": "Arbitrary pixel value found in a supported utility or CSS property.",
+      "fix": "Use the selected spacing or sizing token."
+    },
+    {
+      "id": "SS002",
+      "file": "src/renderer/settings/SettingsApp.css",
+      "line": 200,
+      "evidence": "height: 8px",
+      "severity": "warning",
+      "message": "Arbitrary pixel value found in a supported utility or CSS property.",
+      "fix": "Use the selected spacing or sizing token."
+    },
+    {
+      "id": "SS002",
+      "file": "src/renderer/settings/SettingsApp.css",
+      "line": 234,
+      "evidence": "height: 72px",
+      "severity": "warning",
+      "message": "Arbitrary pixel value found in a supported utility or CSS property.",
+      "fix": "Use the selected spacing or sizing token."
+    },
+    {
+      "id": "SS002",
+      "file": "src/renderer/settings/SettingsApp.css",
+      "line": 249,
+      "evidence": "margin: 2px",
+      "severity": "warning",
+      "message": "Arbitrary pixel value found in a supported utility or CSS property.",
+      "fix": "Use the selected spacing or sizing token."
+    },
+    {
+      "id": "SS002",
+      "file": "src/renderer/settings/SettingsApp.css",
+      "line": 264,
+      "evidence": "width: 7px",
+      "severity": "warning",
+      "message": "Arbitrary pixel value found in a supported utility or CSS property.",
+      "fix": "Use the selected spacing or sizing token."
+    },
+    {
+      "id": "SS002",
+      "file": "src/renderer/settings/SettingsApp.css",
+      "line": 265,
+      "evidence": "height: 7px",
+      "severity": "warning",
+      "message": "Arbitrary pixel value found in a supported utility or CSS property.",
+      "fix": "Use the selected spacing or sizing token."
+    },
+    {
+      "id": "SS002",
+      "file": "src/renderer/settings/SettingsApp.css",
+      "line": 293,
+      "evidence": "width: 10px",
+      "severity": "warning",
+      "message": "Arbitrary pixel value found in a supported utility or CSS property.",
+      "fix": "Use the selected spacing or sizing token."
+    },
+    {
+      "id": "SS002",
+      "file": "src/renderer/settings/SettingsApp.css",
+      "line": 316,
+      "evidence": "width: 680px",
+      "severity": "warning",
+      "message": "Arbitrary pixel value found in a supported utility or CSS property.",
+      "fix": "Use the selected spacing or sizing token."
+    },
+    {
+      "id": "SS002",
+      "file": "src/renderer/settings/SettingsApp.css",
+      "line": 367,
+      "evidence": "width: 18px",
+      "severity": "warning",
+      "message": "Arbitrary pixel value found in a supported utility or CSS property.",
+      "fix": "Use the selected spacing or sizing token."
+    },
+    {
+      "id": "SS002",
+      "file": "src/renderer/settings/SettingsApp.css",
+      "line": 368,
+      "evidence": "height: 18px",
+      "severity": "warning",
+      "message": "Arbitrary pixel value found in a supported utility or CSS property.",
+      "fix": "Use the selected spacing or sizing token."
+    },
+    {
+      "id": "SS002",
+      "file": "src/renderer/settings/SettingsApp.css",
+      "line": 407,
+      "evidence": "height: 36px",
+      "severity": "warning",
+      "message": "Arbitrary pixel value found in a supported utility or CSS property.",
+      "fix": "Use the selected spacing or sizing token."
+    },
+    {
+      "id": "SS002",
+      "file": "src/renderer/settings/SettingsApp.css",
+      "line": 516,
+      "evidence": "padding: 8px 11px",
+      "severity": "warning",
+      "message": "Arbitrary pixel value found in a supported utility or CSS property.",
+      "fix": "Use the selected spacing or sizing token."
+    },
+    {
+      "id": "SS002",
+      "file": "src/renderer/settings/SettingsApp.css",
+      "line": 525,
+      "evidence": "height: 76px",
+      "severity": "warning",
+      "message": "Arbitrary pixel value found in a supported utility or CSS property.",
+      "fix": "Use the selected spacing or sizing token."
+    },
+    {
+      "id": "SS002",
+      "file": "src/renderer/settings/SettingsApp.css",
+      "line": 557,
+      "evidence": "height: 52px",
+      "severity": "warning",
+      "message": "Arbitrary pixel value found in a supported utility or CSS property.",
+      "fix": "Use the selected spacing or sizing token."
+    },
+    {
+      "id": "SS002",
+      "file": "src/renderer/settings/SettingsApp.css",
+      "line": 589,
+      "evidence": "width: 44px",
+      "severity": "warning",
+      "message": "Arbitrary pixel value found in a supported utility or CSS property.",
+      "fix": "Use the selected spacing or sizing token."
+    },
+    {
+      "id": "SS002",
+      "file": "src/renderer/settings/SettingsApp.css",
+      "line": 590,
+      "evidence": "height: 26px",
+      "severity": "warning",
+      "message": "Arbitrary pixel value found in a supported utility or CSS property.",
+      "fix": "Use the selected spacing or sizing token."
+    },
+    {
+      "id": "SS002",
+      "file": "src/renderer/settings/SettingsApp.css",
+      "line": 618,
+      "evidence": "width: 18px",
+      "severity": "warning",
+      "message": "Arbitrary pixel value found in a supported utility or CSS property.",
+      "fix": "Use the selected spacing or sizing token."
+    },
+    {
+      "id": "SS002",
+      "file": "src/renderer/settings/SettingsApp.css",
+      "line": 619,
+      "evidence": "height: 18px",
+      "severity": "warning",
+      "message": "Arbitrary pixel value found in a supported utility or CSS property.",
+      "fix": "Use the selected spacing or sizing token."
+    },
+    {
+      "id": "SS002",
+      "file": "src/renderer/settings/SettingsApp.css",
+      "line": 672,
+      "evidence": "height: 48px",
+      "severity": "warning",
+      "message": "Arbitrary pixel value found in a supported utility or CSS property.",
+      "fix": "Use the selected spacing or sizing token."
+    },
+    {
+      "id": "SS002",
+      "file": "src/renderer/settings/SettingsApp.css",
+      "line": 747,
+      "evidence": "height: 64px",
+      "severity": "warning",
+      "message": "Arbitrary pixel value found in a supported utility or CSS property.",
+      "fix": "Use the selected spacing or sizing token."
+    },
+    {
+      "id": "SS002",
+      "file": "src/renderer/settings/SettingsApp.css",
+      "line": 783,
+      "evidence": "width: 18px",
+      "severity": "warning",
+      "message": "Arbitrary pixel value found in a supported utility or CSS property.",
+      "fix": "Use the selected spacing or sizing token."
+    },
+    {
+      "id": "SS002",
+      "file": "src/renderer/settings/SettingsApp.css",
+      "line": 784,
+      "evidence": "height: 18px",
+      "severity": "warning",
+      "message": "Arbitrary pixel value found in a supported utility or CSS property.",
+      "fix": "Use the selected spacing or sizing token."
+    },
+    {
+      "id": "SS002",
+      "file": "src/renderer/settings/SettingsApp.css",
+      "line": 794,
+      "evidence": "height: 154px",
+      "severity": "warning",
+      "message": "Arbitrary pixel value found in a supported utility or CSS property.",
+      "fix": "Use the selected spacing or sizing token."
+    },
+    {
+      "id": "SS002",
+      "file": "src/renderer/settings/SettingsApp.css",
+      "line": 804,
+      "evidence": "width: 48px",
+      "severity": "warning",
+      "message": "Arbitrary pixel value found in a supported utility or CSS property.",
+      "fix": "Use the selected spacing or sizing token."
+    },
+    {
+      "id": "SS002",
+      "file": "src/renderer/settings/SettingsApp.css",
+      "line": 805,
+      "evidence": "height: 48px",
+      "severity": "warning",
+      "message": "Arbitrary pixel value found in a supported utility or CSS property.",
+      "fix": "Use the selected spacing or sizing token."
+    },
+    {
+      "id": "SS002",
+      "file": "src/renderer/settings/SettingsApp.css",
+      "line": 823,
+      "evidence": "width: 24px",
+      "severity": "warning",
+      "message": "Arbitrary pixel value found in a supported utility or CSS property.",
+      "fix": "Use the selected spacing or sizing token."
+    },
+    {
+      "id": "SS002",
+      "file": "src/renderer/settings/SettingsApp.css",
+      "line": 824,
+      "evidence": "height: 24px",
+      "severity": "warning",
+      "message": "Arbitrary pixel value found in a supported utility or CSS property.",
+      "fix": "Use the selected spacing or sizing token."
+    },
+    {
+      "id": "SS002",
+      "file": "src/renderer/settings/SettingsApp.css",
+      "line": 840,
+      "evidence": "width: 44px",
+      "severity": "warning",
+      "message": "Arbitrary pixel value found in a supported utility or CSS property.",
+      "fix": "Use the selected spacing or sizing token."
+    },
+    {
+      "id": "SS002",
+      "file": "src/renderer/settings/SettingsApp.css",
+      "line": 874,
+      "evidence": "height: 58px",
+      "severity": "warning",
+      "message": "Arbitrary pixel value found in a supported utility or CSS property.",
+      "fix": "Use the selected spacing or sizing token."
+    },
+    {
+      "id": "SS002",
+      "file": "src/renderer/settings/SettingsApp.css",
+      "line": 913,
+      "evidence": "width: 18px",
+      "severity": "warning",
+      "message": "Arbitrary pixel value found in a supported utility or CSS property.",
+      "fix": "Use the selected spacing or sizing token."
+    },
+    {
+      "id": "SS002",
+      "file": "src/renderer/settings/SettingsApp.css",
+      "line": 914,
+      "evidence": "height: 18px",
+      "severity": "warning",
+      "message": "Arbitrary pixel value found in a supported utility or CSS property.",
+      "fix": "Use the selected spacing or sizing token."
+    },
+    {
+      "id": "SS002",
+      "file": "src/renderer/settings/SettingsApp.css",
+      "line": 943,
+      "evidence": "height: 64px",
+      "severity": "warning",
+      "message": "Arbitrary pixel value found in a supported utility or CSS property.",
+      "fix": "Use the selected spacing or sizing token."
+    },
+    {
+      "id": "SS002",
+      "file": "src/renderer/settings/SettingsApp.css",
+      "line": 990,
+      "evidence": "width: 16px",
+      "severity": "warning",
+      "message": "Arbitrary pixel value found in a supported utility or CSS property.",
+      "fix": "Use the selected spacing or sizing token."
+    },
+    {
+      "id": "SS002",
+      "file": "src/renderer/settings/SettingsApp.css",
+      "line": 991,
+      "evidence": "height: 16px",
+      "severity": "warning",
+      "message": "Arbitrary pixel value found in a supported utility or CSS property.",
+      "fix": "Use the selected spacing or sizing token."
+    },
+    {
+      "id": "SS002",
+      "file": "src/renderer/settings/SettingsApp.css",
+      "line": 996,
+      "evidence": "height: 104px",
+      "severity": "warning",
+      "message": "Arbitrary pixel value found in a supported utility or CSS property.",
+      "fix": "Use the selected spacing or sizing token."
+    },
+    {
+      "id": "SS002",
+      "file": "src/renderer/settings/SettingsApp.css",
+      "line": 1034,
+      "evidence": "width: 20px",
+      "severity": "warning",
+      "message": "Arbitrary pixel value found in a supported utility or CSS property.",
+      "fix": "Use the selected spacing or sizing token."
+    },
+    {
+      "id": "SS002",
+      "file": "src/renderer/settings/SettingsApp.css",
+      "line": 1035,
+      "evidence": "height: 20px",
+      "severity": "warning",
+      "message": "Arbitrary pixel value found in a supported utility or CSS property.",
+      "fix": "Use the selected spacing or sizing token."
+    },
+    {
+      "id": "SS002",
+      "file": "src/renderer/settings/SettingsApp.css",
+      "line": 1082,
+      "evidence": "width: 20px",
+      "severity": "warning",
+      "message": "Arbitrary pixel value found in a supported utility or CSS property.",
+      "fix": "Use the selected spacing or sizing token."
+    },
+    {
+      "id": "SS002",
+      "file": "src/renderer/settings/SettingsApp.css",
+      "line": 1083,
+      "evidence": "height: 20px",
+      "severity": "warning",
+      "message": "Arbitrary pixel value found in a supported utility or CSS property.",
+      "fix": "Use the selected spacing or sizing token."
+    },
+    {
+      "id": "SS002",
+      "file": "src/renderer/settings/SettingsApp.css",
+      "line": 1148,
+      "evidence": "width: 28px",
+      "severity": "warning",
+      "message": "Arbitrary pixel value found in a supported utility or CSS property.",
+      "fix": "Use the selected spacing or sizing token."
+    },
+    {
+      "id": "SS002",
+      "file": "src/renderer/settings/SettingsApp.css",
+      "line": 1149,
+      "evidence": "height: 28px",
+      "severity": "warning",
+      "message": "Arbitrary pixel value found in a supported utility or CSS property.",
+      "fix": "Use the selected spacing or sizing token."
+    },
+    {
+      "id": "SS002",
+      "file": "src/renderer/settings/SettingsApp.css",
+      "line": 1194,
+      "evidence": "height: 70px",
+      "severity": "warning",
+      "message": "Arbitrary pixel value found in a supported utility or CSS property.",
+      "fix": "Use the selected spacing or sizing token."
+    },
+    {
+      "id": "SS002",
+      "file": "src/renderer/settings/SettingsApp.css",
+      "line": 1206,
+      "evidence": "width: 18px",
+      "severity": "warning",
+      "message": "Arbitrary pixel value found in a supported utility or CSS property.",
+      "fix": "Use the selected spacing or sizing token."
+    },
+    {
+      "id": "SS002",
+      "file": "src/renderer/settings/SettingsApp.css",
+      "line": 1207,
+      "evidence": "height: 18px",
+      "severity": "warning",
+      "message": "Arbitrary pixel value found in a supported utility or CSS property.",
+      "fix": "Use the selected spacing or sizing token."
+    },
+    {
+      "id": "SS002",
+      "file": "src/renderer/settings/SettingsApp.css",
+      "line": 1213,
+      "evidence": "height: 72px",
+      "severity": "warning",
+      "message": "Arbitrary pixel value found in a supported utility or CSS property.",
+      "fix": "Use the selected spacing or sizing token."
+    },
+    {
+      "id": "SS002",
+      "file": "src/renderer/settings/SettingsApp.css",
+      "line": 1252,
+      "evidence": "width: min(420px",
+      "severity": "warning",
+      "message": "Arbitrary pixel value found in a supported utility or CSS property.",
+      "fix": "Use the selected spacing or sizing token."
+    },
+    {
+      "id": "SS002",
+      "file": "src/renderer/settings/SettingsApp.css",
+      "line": 1253,
+      "evidence": "height: 52px",
+      "severity": "warning",
+      "message": "Arbitrary pixel value found in a supported utility or CSS property.",
+      "fix": "Use the selected spacing or sizing token."
+    },
+    {
+      "id": "SS002",
+      "file": "src/renderer/settings/SettingsApp.css",
+      "line": 1266,
+      "evidence": "width: 20px",
+      "severity": "warning",
+      "message": "Arbitrary pixel value found in a supported utility or CSS property.",
+      "fix": "Use the selected spacing or sizing token."
+    },
+    {
+      "id": "SS002",
+      "file": "src/renderer/settings/SettingsApp.css",
+      "line": 1267,
+      "evidence": "height: 20px",
+      "severity": "warning",
+      "message": "Arbitrary pixel value found in a supported utility or CSS property.",
+      "fix": "Use the selected spacing or sizing token."
+    },
+    {
+      "id": "SS002",
+      "file": "src/renderer/settings/SettingsApp.css",
+      "line": 1276,
+      "evidence": "width: 36px",
+      "severity": "warning",
+      "message": "Arbitrary pixel value found in a supported utility or CSS property.",
+      "fix": "Use the selected spacing or sizing token."
+    },
+    {
+      "id": "SS002",
+      "file": "src/renderer/settings/SettingsApp.css",
+      "line": 1277,
+      "evidence": "height: 36px",
+      "severity": "warning",
+      "message": "Arbitrary pixel value found in a supported utility or CSS property.",
+      "fix": "Use the selected spacing or sizing token."
+    },
+    {
+      "id": "SS002",
+      "file": "src/renderer/settings/SettingsApp.css",
+      "line": 1346,
+      "evidence": "width: min(620px",
+      "severity": "warning",
+      "message": "Arbitrary pixel value found in a supported utility or CSS property.",
+      "fix": "Use the selected spacing or sizing token."
+    },
+    {
+      "id": "SS002",
+      "file": "src/renderer/settings/SettingsApp.css",
+      "line": 1347,
+      "evidence": "height: min(680px",
+      "severity": "warning",
+      "message": "Arbitrary pixel value found in a supported utility or CSS property.",
+      "fix": "Use the selected spacing or sizing token."
+    },
+    {
+      "id": "SS002",
+      "file": "src/renderer/settings/SettingsApp.css",
+      "line": 1415,
+      "evidence": "width: 32px",
+      "severity": "warning",
+      "message": "Arbitrary pixel value found in a supported utility or CSS property.",
+      "fix": "Use the selected spacing or sizing token."
+    },
+    {
+      "id": "SS002",
+      "file": "src/renderer/settings/SettingsApp.css",
+      "line": 1416,
+      "evidence": "height: 32px",
+      "severity": "warning",
+      "message": "Arbitrary pixel value found in a supported utility or CSS property.",
+      "fix": "Use the selected spacing or sizing token."
+    },
+    {
+      "id": "SS002",
+      "file": "src/renderer/settings/SettingsApp.css",
+      "line": 1432,
+      "evidence": "width: 28px",
+      "severity": "warning",
+      "message": "Arbitrary pixel value found in a supported utility or CSS property.",
+      "fix": "Use the selected spacing or sizing token."
+    },
+    {
+      "id": "SS002",
+      "file": "src/renderer/settings/SettingsApp.css",
+      "line": 1433,
+      "evidence": "height: 28px",
+      "severity": "warning",
+      "message": "Arbitrary pixel value found in a supported utility or CSS property.",
+      "fix": "Use the selected spacing or sizing token."
+    },
+    {
+      "id": "SS002",
+      "file": "src/renderer/settings/SettingsApp.css",
+      "line": 1446,
+      "evidence": "width: 860px",
+      "severity": "warning",
+      "message": "Arbitrary pixel value found in a supported utility or CSS property.",
+      "fix": "Use the selected spacing or sizing token."
+    },
+    {
+      "id": "SS002",
+      "file": "src/renderer/settings/SettingsApp.css",
+      "line": 1448,
+      "evidence": "width: 184px",
+      "severity": "warning",
+      "message": "Arbitrary pixel value found in a supported utility or CSS property.",
+      "fix": "Use the selected spacing or sizing token."
+    },
+    {
+      "id": "SS002",
+      "file": "src/renderer/settings/SettingsApp.css",
+      "line": 1493,
+      "evidence": "width: 700px",
+      "severity": "warning",
+      "message": "Arbitrary pixel value found in a supported utility or CSS property.",
+      "fix": "Use the selected spacing or sizing token."
+    }
+  ]
+}

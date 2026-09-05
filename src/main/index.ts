@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ClipboardItem, Tray, Menu, globalShortcut, nativeImage, screen, dialog, clipboard, shell, Notification, protocol, net as electronNet, powerMonitor } from 'electron';
+import { app, BrowserWindow, ClipboardItem, Tray, Menu, globalShortcut, nativeImage, nativeTheme, screen, dialog, clipboard, shell, Notification, protocol, net as electronNet, powerMonitor } from 'electron';
 import * as fs from 'fs';
 
 import * as path from 'path';
@@ -8,6 +8,7 @@ import { startScheduler, stopScheduler, updateSchedulerTasks, runTaskNow, getTas
 import { PLUGIN_MODULE_SCHEME, registerPluginHandlers } from './plugin-loader';
 import { AgendaService } from './agenda-service';
 import { AssistantActionService } from './assistant-action-service';
+import { applyPendingDesktopRestore, inspectDesktopBackup, queueDesktopRestore } from './desktop-restore';
 import { AssistantBriefService } from './assistant-brief-service';
 import { AssistantBriefRelay } from './assistant-brief-relay';
 import { AssistantBriefAutoSync } from './assistant-brief-auto-sync';
@@ -15,7 +16,12 @@ import { AssistantControlService } from './assistant-control-service';
 import type { AssistantReminderNotification } from './assistant-control-service';
 import { AssistantExecutionService } from './assistant-execution-service';
 import { ASSISTANT_DEVICE_TOKEN_PATTERN, AssistantDeviceService } from './assistant-device-service';
-import { loadPersonalConfig, resolveBriefRelayConfig, savePersonalConfigFile } from './personal-config';
+import {
+  loadPersonalConfig,
+  resolveBriefRelayConfig,
+  savePersonalConfigFile,
+  validatePersonalConfig,
+} from './personal-config';
 import type { LoadedPersonalConfig } from './personal-config';
 import { QQRuntimeManager } from './qq-runtime-manager';
 import { normalizeLoopbackHttpUrl } from './local-endpoint';
@@ -46,6 +52,7 @@ import {
   saveDesktopRuntimeSettings,
 } from './desktop-runtime';
 import {
+  assistantTileWindowShape,
   DEFAULT_ASSISTANT_TILE_PREFERENCES,
   resizeAssistantTileBounds,
   restoreAssistantTileBounds,
@@ -102,11 +109,28 @@ import type {
   DesktopRuntimeSnapshot,
   DesktopRuntimeUpdateResult,
   AssistantReminderMutationResult,
+  ConfigurationConnectionKind,
+  ConfigurationConnectionTestResult,
+  ConfigurationPathKind,
+  ConfigurationPathPickerResult,
+  CreateManualAgendaEventRequest,
+  ManualAgendaEventMutationResult,
+  ManualAgendaEventsSnapshot,
   PersonalConfigDraft,
+  QuickLaunchItemConfig,
+  QuickLaunchResult,
+  QuickLaunchSnapshot,
   QQRuntimeStatus,
   QQRuntimeSwitchResult,
   SavePersonalConfigResult,
+  SettingsSectionTarget,
+  UpdateManualAgendaEventRequest,
 } from '../shared/types';
+import {
+  desktopRuntimeCommandFromArguments,
+  desktopUserDataPathFromArguments,
+  resolveDesktopRuntimeCommand,
+} from './runtime-command';
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -147,17 +171,33 @@ app.enableSandbox();
 // 保留 V0.1 的应用名以继续使用既有 %APPDATA% 数据目录；安装包和可执行文件
 // 仍由 electron-builder 的 productName/executableName 显示为 DesktopConsole。
 app.setName('桌面小组件面板');
+// A separate local profile makes native verification and parallel profiles independent of personal data.
+const isolatedUserDataPath = desktopUserDataPathFromArguments(process.argv);
+if (isolatedUserDataPath) {
+  fs.mkdirSync(isolatedUserDataPath, { recursive: true });
+  if (fs.lstatSync(isolatedUserDataPath).isSymbolicLink()) throw new Error('隔离数据目录不能是符号链接');
+  app.setPath('userData', isolatedUserDataPath);
+  const sessionPath = path.join(isolatedUserDataPath, 'session');
+  fs.mkdirSync(sessionPath, { recursive: true });
+  if (fs.lstatSync(sessionPath).isSymbolicLink()) throw new Error('隔离会话目录不能是符号链接');
+  app.setPath('sessionData', sessionPath);
+}
 if (process.platform === 'win32') {
   app.setAppUserModelId('io.desktopconsole.app');
 }
 
 // 每个显示器对应一个窗口
 const windows: Map<number, BrowserWindow> = new Map();
-const hasSingleInstanceLock = app.requestSingleInstanceLock();
-// app.quit() 在 ready 之前只是发起异步退出，第二实例仍可能短暂执行 whenReady
-// 并污染会话标记。无锁实例必须立即结束，不能初始化任何服务或持久化数据。
-if (!hasSingleInstanceLock) app.exit(0);
+const initialRuntimeCommand = desktopRuntimeCommandFromArguments(process.argv);
+const hasSingleInstanceLock = app.requestSingleInstanceLock({ command: initialRuntimeCommand });
+// Give Electron enough time to deliver the second-instance payload before the
+// helper exits. The whenReady guard below still prevents it from initializing
+// services or touching persistent runtime state.
+if (!hasSingleInstanceLock) {
+  setTimeout(() => app.exit(0), 500);
+}
 let tray: Tray | null = null;
+let settingsWindow: BrowserWindow | null = null;
 let isOnTop = false;
 const recentNotifications: Map<string, number> = new Map();
 let agendaService: AgendaService | null = null;
@@ -171,7 +211,6 @@ let assistantDeviceService: AssistantDeviceService | null = null;
 let qqRuntimeManager: QQRuntimeManager | null = null;
 let informationAggregationService: InformationAggregationService | null = null;
 let loadedPersonalConfig: LoadedPersonalConfig | null = null;
-let personalConfigRestartRequired = false;
 let qqBridgeRunning = false;
 let desktopRuntimeSettings: DesktopRuntimeSettings = { ...DEFAULT_DESKTOP_RUNTIME_SETTINGS };
 let assistantTilePreferences: AssistantTilePreferences = structuredClone(DEFAULT_ASSISTANT_TILE_PREFERENCES);
@@ -193,9 +232,24 @@ const assistantTileApplyingBounds = new Set<number>();
 // 记录哪些显示器被选中（用 display.id）
 let activeDisplayIds: Set<number> = new Set();
 
-app.on('second-instance', () => {
+app.on('second-instance', (_event, commandLine, _workingDirectory, additionalData) => {
+  const command = resolveDesktopRuntimeCommand(commandLine, additionalData);
+  logAppEvent('info', 'Secondary instance command received', {
+    command,
+    hasShutdownArgument: commandLine.includes('--shutdown'),
+    additionalCommand: isRecord(additionalData) ? additionalData.command : undefined,
+  });
+  if (command === 'shutdown') {
+    logAppEvent('info', 'Safe shutdown requested by a secondary instance');
+    isQuitting = true;
+    app.quit();
+    return;
+  }
   showPanels();
 });
+
+// “关闭”快捷入口在没有主实例时只做一次无副作用探测，不初始化服务或窗口。
+if (hasSingleInstanceLock && initialRuntimeCommand === 'shutdown') app.exit(0);
 
 const { startSystemMonitor, stopSystemMonitor } = require('./system-monitor');
 
@@ -292,6 +346,14 @@ function notifyAssistantBriefAutoSyncEnvironmentChange(): void {
   assistantBriefAutoSync?.notifyEnvironmentChange();
 }
 
+function refreshDesktopAfterResume(): void {
+  for (const display of screen.getAllDisplays()) fitAssistantTileWindowToDisplay(display);
+  void assistantControlService?.refresh(new Date(), true).catch(error => {
+    logAppEvent('warning', 'Reminder refresh after resume failed', { error: String(error) });
+  });
+  notifyAssistantBriefAutoSyncEnvironmentChange();
+}
+
 function broadcastAssistantDeviceRegistry(snapshot: AssistantDeviceRegistrySnapshot) {
   for (const win of BrowserWindow.getAllWindows()) {
     if (!win.isDestroyed()) win.webContents.send('assistant-device-registry', snapshot);
@@ -300,8 +362,86 @@ function broadcastAssistantDeviceRegistry(snapshot: AssistantDeviceRegistrySnaps
 
 function broadcastAssistantControlSnapshot(snapshot: AssistantControlSnapshot) {
   for (const win of BrowserWindow.getAllWindows()) {
-    if (!win.isDestroyed()) win.webContents.send('assistant-control-snapshot', snapshot);
+    if (!win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send('assistant-control-snapshot', snapshot);
   }
+}
+
+function quickLaunchItems(): QuickLaunchItemConfig[] {
+  return loadedPersonalConfig?.config.quickLaunch?.items || [];
+}
+
+function resolveQuickLaunchApplicationTarget(item: QuickLaunchItemConfig): string | null {
+  const configuredTarget = item.target.trim();
+  if (!configuredTarget && item.type === 'codex') {
+    return assistantControlService?.getResolvedCodexTarget() || null;
+  }
+  try {
+    if (!configuredTarget
+      || !path.isAbsolute(configuredTarget)
+      || !['.exe', '.lnk'].includes(path.extname(configuredTarget).toLowerCase())) return null;
+    const stat = fs.lstatSync(configuredTarget);
+    return !stat.isSymbolicLink() && stat.isFile() ? path.resolve(configuredTarget) : null;
+  } catch {
+    return null;
+  }
+}
+
+function buildQuickLaunchSnapshot(): QuickLaunchSnapshot {
+  return {
+    generatedAt: new Date().toISOString(),
+    items: quickLaunchItems().map((item) => {
+      if (item.type === 'url') {
+        const normalizedUrl = normalizeHttpUrl(item.target, { httpsOnlyForRemote: true });
+        return {
+          id: item.id,
+          label: item.label,
+          type: item.type,
+          available: Boolean(normalizedUrl),
+          detail: normalizedUrl ? new URL(normalizedUrl).hostname : '链接不可用',
+        };
+      }
+      const target = resolveQuickLaunchApplicationTarget(item);
+      return {
+        id: item.id,
+        label: item.label,
+        type: item.type,
+        available: Boolean(target),
+        detail: target ? '已就绪' : item.type === 'codex' ? '未找到 Codex' : '目标不可用',
+      };
+    }),
+  };
+}
+
+function broadcastQuickLaunchSnapshot(): QuickLaunchSnapshot {
+  const snapshot = buildQuickLaunchSnapshot();
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (!win.isDestroyed()) win.webContents.send('quick-launch-snapshot', snapshot);
+  }
+  return snapshot;
+}
+
+function handleAssistantBriefRelayStatus(status: AssistantBriefRelayStatus): void {
+  broadcastAssistantBriefRelayStatus(status);
+}
+
+function handleAssistantBriefAutoSyncStatus(status: AssistantBriefAutoSyncStatus): void {
+  broadcastAssistantBriefAutoSyncStatus(status);
+}
+
+function handleAssistantDeviceRegistry(snapshot: AssistantDeviceRegistrySnapshot): void {
+  broadcastAssistantDeviceRegistry(snapshot);
+}
+
+function handleAggregationSnapshot(snapshot: AggregationSnapshot): void {
+  broadcastAggregationSnapshot(snapshot);
+  buildTrayMenu();
+  assistantBriefAutoSync?.notifyLocalChange();
+}
+
+function handleQQRuntimeStatus(status: QQRuntimeStatus): void {
+  broadcastQQRuntimeStatus(status);
+  informationAggregationService?.setSourceReady(isQQInformationSourceReady(status));
+  buildTrayMenu();
 }
 
 function loginItemArguments(settings = desktopRuntimeSettings): string[] {
@@ -311,6 +451,9 @@ function loginItemArguments(settings = desktopRuntimeSettings): string[] {
 function getLaunchAtLoginState(): DesktopRuntimeSnapshot['launchAtLogin'] {
   if (process.platform !== 'win32') {
     return { supported: false, enabled: false, reason: '当前版本只在 Windows 提供开机自启' };
+  }
+  if (isolatedUserDataPath) {
+    return { supported: false, enabled: false, reason: '隔离数据目录不修改系统启动项' };
   }
   if (!app.isPackaged) {
     return { supported: false, enabled: false, reason: '安装包版本中可启用；开发模式不会修改系统启动项' };
@@ -327,7 +470,7 @@ function getLaunchAtLoginState(): DesktopRuntimeSnapshot['launchAtLogin'] {
 }
 
 function applyLaunchAtLoginSetting(): string | undefined {
-  if (process.platform !== 'win32' || !app.isPackaged) return undefined;
+  if (process.platform !== 'win32' || !app.isPackaged || isolatedUserDataPath) return undefined;
   try {
     app.setLoginItemSettings({
       openAtLogin: desktopRuntimeSettings.launchAtLogin,
@@ -464,6 +607,43 @@ function createLocalDesktopBackup(): DesktopBackupResult {
   return result;
 }
 
+async function restoreLocalDesktopBackup(): Promise<void> {
+  try {
+    const selected = await dialog.showOpenDialog({
+      title: '选择要恢复的 DesktopConsole 备份',
+      defaultPath: getDesktopBackupRoot(app.getPath('userData')),
+      properties: ['openDirectory'],
+      buttonLabel: '检查此备份',
+    });
+    if (selected.canceled || selected.filePaths.length !== 1) return;
+    const preview = inspectDesktopBackup(selected.filePaths[0]);
+    const confirmation = await dialog.showMessageBox({
+      type: 'warning',
+      title: '恢复本地备份',
+      message: '恢复所选备份并重启 DesktopConsole？',
+      detail: [
+        '备份时间：' + new Date(preview.createdAt).toLocaleString('zh-CN'),
+        '文件：' + preview.fileCount + ' 个，约 ' + Math.ceil(preview.totalBytes / 1024) + ' KB',
+        '将替换日程、事项和应用内设置。当前数据会先另存为恢复前备份。',
+        '外部配置和源文件不在恢复范围内。恢复后的已启用来源会按配置工作。',
+      ].join('\n'),
+      buttons: ['取消', '备份当前数据并恢复'],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true,
+    });
+    if (confirmation.response !== 1) return;
+    queueDesktopRestore(app.getPath('userData'), selected.filePaths[0], app.getVersion());
+    restartDesktopApp();
+  } catch (error) {
+    await dialog.showMessageBox({
+      type: 'error', title: '无法恢复备份',
+      message: error instanceof Error ? error.message : '备份恢复失败',
+      detail: '未开始替换当前数据。请检查备份后重试。',
+    });
+  }
+}
+
 async function revealDesktopRuntimeTarget(
   target: 'data' | 'backups' | 'logs',
 ): Promise<{ success: boolean; error?: string }> {
@@ -528,7 +708,7 @@ function registerAssistantGlobalShortcut(settings = assistantControlService?.get
     registeredAssistantShortcut = null;
   }
   assistantShortcutWarning = '';
-  if (!settings?.enabled) return true;
+  if (!settings?.enabled || isolatedUserDataPath) return true;
   try {
     if (!globalShortcut.register(settings.accelerator, () => openAssistantCenter('capture'))) {
       assistantShortcutWarning = `助手全局快捷键 ${settings.accelerator} 注册失败，可能已被其他程序占用`;
@@ -572,10 +752,10 @@ async function executeAssistantQuickAction(action: AssistantQuickActionKey): Pro
   try {
     if (action === 'codex') {
       const target = assistantControlService.getResolvedCodexTarget();
-      if (!target) result = { success: false, error: '未找到本地工具，请在设置中指定可执行文件或快捷方式' };
+      if (!target) result = { success: false, error: '未找到 Codex，请在设置中指定可执行文件或快捷方式' };
       else {
         const error = await shell.openPath(target);
-        result = error ? { success: false, error: '系统未能打开本地工具' } : { success: true };
+        result = error ? { success: false, error: '系统未能打开 Codex' } : { success: true };
       }
     } else if (action === 'entertainment') {
       await shell.openExternal(assistantControlService.getEntertainmentUrl(), { activate: true });
@@ -591,6 +771,39 @@ async function executeAssistantQuickAction(action: AssistantQuickActionKey): Pro
     result.success,
     result.success ? {} : { failureCode: 'open-failed' },
   );
+  return result;
+}
+
+async function executeQuickLaunchItem(itemId: unknown): Promise<QuickLaunchResult> {
+  if (!isSafeIdentifier(itemId, 64)) return { success: false, error: '快速打开项目无效' };
+  const item = quickLaunchItems().find((candidate) => candidate.id === itemId);
+  if (!item) return { success: false, error: '快速打开项目不存在或已被移除' };
+  let result: QuickLaunchResult;
+  try {
+    if (item.type === 'url') {
+      const target = normalizeHttpUrl(item.target, { httpsOnlyForRemote: true });
+      if (!target) return { success: false, error: `${item.label} 的链接不可用` };
+      await shell.openExternal(target, { activate: true });
+      result = { success: true };
+    } else {
+      const target = resolveQuickLaunchApplicationTarget(item);
+      if (!target) return {
+        success: false,
+        error: item.type === 'codex' ? '未找到 Codex，请在设置中指定程序或快捷方式' : `${item.label} 的目标不可用`,
+      };
+      const error = await shell.openPath(target);
+      result = error ? { success: false, error: `系统未能打开 ${item.label}` } : { success: true };
+    }
+  } catch (error: any) {
+    result = { success: false, error: error?.message || `无法打开 ${item.label}` };
+  }
+  if (item.id === 'codex' || item.id === 'bilibili') {
+    await recordAssistantExecution(
+      item.id === 'codex' ? 'open-codex' : 'open-entertainment',
+      result.success,
+      result.success ? {} : { failureCode: 'open-failed' },
+    );
+  }
   return result;
 }
 
@@ -630,9 +843,8 @@ async function getConfigurationDiagnostics(
 ): Promise<ConfigurationSnapshot> {
   const loaded = loadedPersonalConfig || loadPersonalConfig(app.getPath('userData'));
   loadedPersonalConfig = loaded;
-  const diagnosticAgendaService = personalConfigRestartRequired || !agendaService
-    ? new AgendaService(loaded.config.agenda, app.getPath('userData'), loaded.warnings)
-    : agendaService;
+  const diagnosticAgendaService = agendaService
+    || new AgendaService(loaded.config.agenda, app.getPath('userData'), loaded.warnings);
   const diagnosticRuntimeManager = new QQRuntimeManager(loaded.config.qqRuntime, loaded.warnings);
   const [agendaSnapshot, managedConnection] = await Promise.all([
     diagnosticAgendaService.getSnapshot(new Date(), 3),
@@ -648,8 +860,204 @@ async function getConfigurationDiagnostics(
     agendaSnapshot,
     managedNapCatUrl: managedConnection?.napcatApiUrl,
     probeRuntime: Boolean(options.probeRuntime),
-    restartRequired: personalConfigRestartRequired,
+    restartRequired: false,
   });
+}
+
+async function applyLoadedPersonalConfiguration(loaded: LoadedPersonalConfig): Promise<void> {
+  if (!assistantBriefService) throw new Error('简报服务尚未初始化');
+  const userDataPath = app.getPath('userData');
+  const nextAgendaService = new AgendaService(loaded.config.agenda, userDataPath, loaded.warnings);
+  const nextQQRuntimeManager = new QQRuntimeManager(loaded.config.qqRuntime, loaded.warnings);
+  const nextInformationAggregationService = new InformationAggregationService(
+    loaded.config.informationAggregation,
+    userDataPath,
+    fetchAggregationGroupMessages,
+    loaded.warnings,
+  );
+  const briefRelayConfig = resolveBriefRelayConfig(loaded.config);
+  const nextAssistantBriefRelay = new AssistantBriefRelay(briefRelayConfig, userDataPath);
+  const nextAssistantBriefAutoSync = new AssistantBriefAutoSync(
+    briefRelayConfig?.autoSync,
+    userDataPath,
+    {
+      getSnapshot: () => assistantBriefService!.getSnapshot({ profile: 'compact' }),
+      publish: (snapshot, signal) => nextAssistantBriefRelay.publish(snapshot, signal),
+      getRelayStatus: () => nextAssistantBriefRelay.getStatus(),
+      isNetworkOnline: () => electronNet.isOnline(),
+      isOnBatteryPower: () => powerMonitor.isOnBatteryPower(),
+    },
+  );
+  const nextAssistantDeviceService = new AssistantDeviceService(briefRelayConfig);
+
+  informationAggregationService?.stop();
+  informationAggregationService?.removeListener('snapshot', handleAggregationSnapshot);
+  qqRuntimeManager?.stopMonitoring();
+  qqRuntimeManager?.removeListener('status', handleQQRuntimeStatus);
+  assistantBriefAutoSync?.stop();
+  assistantBriefAutoSync?.removeListener('status', handleAssistantBriefAutoSyncStatus);
+  assistantBriefRelay?.removeListener('status', handleAssistantBriefRelayStatus);
+  assistantDeviceService?.removeListener('snapshot', handleAssistantDeviceRegistry);
+  stopQQBridge();
+  qqBridgeRunning = false;
+
+  loadedPersonalConfig = loaded;
+  agendaService = nextAgendaService;
+  qqRuntimeManager = nextQQRuntimeManager;
+  informationAggregationService = nextInformationAggregationService;
+  assistantBriefRelay = nextAssistantBriefRelay;
+  assistantBriefAutoSync = nextAssistantBriefAutoSync;
+  assistantDeviceService = nextAssistantDeviceService;
+
+  assistantBriefRelay.on('status', handleAssistantBriefRelayStatus);
+  assistantBriefAutoSync.on('status', handleAssistantBriefAutoSyncStatus);
+  assistantDeviceService.on('snapshot', handleAssistantDeviceRegistry);
+  informationAggregationService.on('snapshot', handleAggregationSnapshot);
+  qqRuntimeManager.on('status', handleQQRuntimeStatus);
+
+  informationAggregationService.setSourceReady(isQQInformationSourceReady(qqRuntimeManager.getCachedStatus()));
+  informationAggregationService.start();
+  qqRuntimeManager.startMonitoring();
+  assistantBriefAutoSync.start();
+  broadcastAssistantBriefRelayStatus(assistantBriefRelay.getStatus());
+  broadcastAssistantBriefAutoSyncStatus(assistantBriefAutoSync.getStatus());
+  broadcastAssistantDeviceRegistry(assistantDeviceService.getCachedSnapshot());
+  broadcastQuickLaunchSnapshot();
+  await assistantControlService?.refresh(new Date(), false);
+  buildTrayMenu();
+}
+
+function connectionTestResult(
+  kind: ConfigurationConnectionKind,
+  success: boolean,
+  status: ConfigurationConnectionTestResult['status'],
+  summary: string,
+  details: string[],
+  networkScope: ConfigurationConnectionTestResult['safety']['networkScope'],
+): ConfigurationConnectionTestResult {
+  return {
+    kind,
+    success,
+    status,
+    summary,
+    details: details.slice(0, 12).map((detail) => truncateText(detail, 500)),
+    safety: { processMutation: false, networkScope },
+  };
+}
+
+async function testConfigurationConnection(
+  kind: ConfigurationConnectionKind,
+  draft: PersonalConfigDraft,
+): Promise<ConfigurationConnectionTestResult> {
+  const normalized = normalizePersonalConfigDraft(draft, loadedPersonalConfig?.config);
+  if (kind === 'agenda') {
+    if (!normalized.agenda.term) {
+      return connectionTestResult(
+        kind,
+        false,
+        'attention',
+        '尚未启用导入时间表',
+        ['人工日程仍可正常使用。'],
+        'none',
+      );
+    }
+    const service = new AgendaService(normalized.agenda, app.getPath('userData'));
+    const snapshot = await service.getSnapshot(new Date(), 3);
+    const failures = snapshot.warnings.filter((warning) => /读取时间表失败|解析.+失败/i.test(warning));
+    return connectionTestResult(
+      kind,
+      failures.length === 0,
+      failures.length === 0 ? 'ready' : 'blocked',
+      failures.length === 0
+        ? snapshot.next
+          ? `时间表可读取；下一项为“${snapshot.next.title}”`
+          : '时间表可读取；当前没有后续安排'
+        : '时间表读取或解析失败',
+      failures.length > 0 ? failures : snapshot.warnings,
+      'none',
+    );
+  }
+
+  if (kind === 'qq') {
+    const runtime = normalized.qqRuntime;
+    if (!runtime) {
+      return connectionTestResult(
+        kind,
+        false,
+        'blocked',
+        'QQ 本机配置结构无效',
+        [],
+        'localhost-only',
+      );
+    }
+    runtime.enabled = true;
+    const runtimeWarnings = validatePersonalConfig(normalized)
+      .filter((warning) => warning.startsWith('qqRuntime.'));
+    if (runtimeWarnings.length > 0) {
+      return connectionTestResult(
+        kind,
+        false,
+        'blocked',
+        'QQ 本机路径尚未配置完整',
+        runtimeWarnings,
+        'localhost-only',
+      );
+    }
+    const manager = new QQRuntimeManager(runtime);
+    const [status, managedConnection] = await Promise.all([
+      manager.refreshStatus(),
+      manager.getManagedNapCatConnection().catch(() => null),
+    ]);
+    const blocked = status.mode === 'mixed' || status.mode === 'error';
+    const ready = status.mode === 'personal' || status.mode === 'bot';
+    const summary = blocked
+      ? status.message || '检测到需要处理的 QQ 运行状态'
+      : ready
+        ? `本机检测完成：${qqModeLabel(status)}`
+        : '本机路径有效；QQ 与 Bot 当前均未运行';
+    return connectionTestResult(
+      kind,
+      !blocked,
+      blocked ? 'blocked' : ready ? 'ready' : 'attention',
+      summary,
+      [
+        `个人 QQ：${status.components.personalQQ.processCount} 个进程`,
+        `NapCat：${status.components.napCat.processCount} 个进程`,
+        `AstrBot：${status.components.astrBot.processCount} 个进程`,
+        managedConnection ? '已发现启用的本机 OneBot HTTP 配置' : '尚未发现启用的 OneBot HTTP 配置',
+        '检查过程不会启动、关闭或切换任何进程',
+      ],
+      'localhost-only',
+    );
+  }
+
+  const relayConfig = resolveBriefRelayConfig(normalized);
+  if (!relayConfig) {
+    return connectionTestResult(
+      kind,
+      false,
+      'blocked',
+      '尚未填写中继配置',
+      [],
+      'configured-endpoint',
+    );
+  }
+  const service = new AssistantDeviceService({ ...relayConfig, enabled: true });
+  const snapshot = await service.getSnapshot();
+  const ready = snapshot.state === 'ready';
+  return connectionTestResult(
+    kind,
+    ready,
+    ready ? 'ready' : 'blocked',
+    ready
+      ? `中继连接成功；读取到 ${snapshot.devices.length} 个设备`
+      : snapshot.error || '中继地址或写入令牌无效',
+    [
+      ready ? '只执行了经过认证的设备列表读取' : '未改变远端数据',
+      '测试不会发布简报，也不会启用后台同步',
+    ],
+    'configured-endpoint',
+  );
 }
 
 function runtimeCheckpointPath(): string {
@@ -669,6 +1077,10 @@ async function resolveQQBridgeConfig(requested?: { napcatApiUrl?: string }) {
     accessToken: useManaged ? managed?.accessToken : undefined,
     checkpointPath: runtimeCheckpointPath(),
   };
+}
+
+function isQQInformationSourceReady(status: QQRuntimeStatus): boolean {
+  return status.mode === 'bot' && status.components.napCat.apiHealthy === true;
 }
 
 async function fetchAggregationGroupMessages(groupId: number, count: number) {
@@ -716,6 +1128,28 @@ async function switchManagedQQRuntime(target: 'personal' | 'bot', force = false)
     }
   }
   return result;
+}
+
+async function switchManagedQQRuntimeFromTray(target: 'personal' | 'bot'): Promise<void> {
+  let result = await switchManagedQQRuntime(target);
+  if (result.requiresForce) {
+    const targetLabel = target === 'bot' ? '自动模式' : '个人模式';
+    const confirmation = await dialog.showMessageBox({
+      type: 'warning',
+      title: '确认 QQ 模式切换',
+      message: result.error || '当前 QQ 进程未能正常退出。',
+      detail: `强制切换到${targetLabel}可能中断尚未完成的 QQ 操作。仅在确认当前没有未发送内容时继续。`,
+      buttons: ['取消', '强制切换'],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true,
+    });
+    if (confirmation.response !== 1) return;
+    result = await switchManagedQQRuntime(target, true);
+  }
+  if (!result.success && Notification.isSupported()) {
+    new Notification({ title: 'QQ 模式切换', body: result.error || '切换失败' }).show();
+  }
 }
 
 function showPanels(): void {
@@ -810,12 +1244,26 @@ function applyAssistantTileBounds(
   target: BrowserWindow,
   displayId: number,
   bounds: Electron.Rectangle,
+  size?: AssistantTileSize,
 ): void {
   assistantTileApplyingBounds.add(displayId);
   try {
     target.setBounds(bounds, false);
+    if (size) applyAssistantTileWindowShape(target, size);
   } finally {
     assistantTileApplyingBounds.delete(displayId);
+  }
+}
+
+function applyAssistantTileWindowShape(target: BrowserWindow, size: AssistantTileSize): void {
+  if (process.platform !== 'win32' || target.isDestroyed()) return;
+  try {
+    target.setShape(assistantTileWindowShape(size));
+  } catch (error: any) {
+    logAppEvent('warning', 'Assistant tile window shape could not be applied', {
+      message: error?.message || 'unknown error',
+      size,
+    });
   }
 }
 
@@ -824,7 +1272,7 @@ function setAssistantTileSizeForWindow(target: BrowserWindow, size: AssistantTil
   const display = screen.getAllDisplays().find((candidate) => candidate.id === displayId)
     || screen.getDisplayMatching(target.getBounds());
   const nextBounds = resizeAssistantTileBounds(target.getBounds(), size, display.workArea);
-  applyAssistantTileBounds(target, displayId, nextBounds);
+  applyAssistantTileBounds(target, displayId, nextBounds, size);
   persistAssistantTilePlacement(displayId, nextBounds, size);
   const snapshot = buildAssistantTileSnapshot(displayId);
   if (!target.isDestroyed()) target.webContents.send('assistant-tile-snapshot', snapshot);
@@ -836,7 +1284,7 @@ function fitAssistantTileWindowToDisplay(display: Electron.Display): void {
   if (!target || target.isDestroyed()) return;
   const size = assistantTilePlacement(display.id)?.size || 'compact';
   const nextBounds = resizeAssistantTileBounds(target.getBounds(), size, display.workArea);
-  applyAssistantTileBounds(target, display.id, nextBounds);
+  applyAssistantTileBounds(target, display.id, nextBounds, size);
   persistAssistantTilePlacement(display.id, nextBounds, size);
 }
 
@@ -869,10 +1317,96 @@ function updateAssistantTileFromRenderer(
   return buildAssistantTileSnapshot(displayId);
 }
 
+function hardenRendererWindow(target: BrowserWindow): void {
+  target.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  target.webContents.on('will-navigate', (event, targetUrl) => {
+    if (targetUrl !== target.webContents.getURL()) event.preventDefault();
+  });
+  target.webContents.on('will-attach-webview', (event) => event.preventDefault());
+  target.webContents.session.setPermissionCheckHandler(() => false);
+  target.webContents.session.setPermissionRequestHandler(
+    (_webContents, _permission, callback) => callback(false),
+  );
+}
+
+function loadRendererRoute(target: BrowserWindow, route: '/' | '/settings'): void {
+  const requestedDevServerUrl = process.env.VITE_DEV_SERVER_URL;
+  const devServerUrl = normalizeRendererDevServerUrl(requestedDevServerUrl, app.isPackaged);
+  if (requestedDevServerUrl && !devServerUrl) {
+    console.error(
+      '[Security] ignored unsafe VITE_DEV_SERVER_URL; only unpackaged loopback HTTP is allowed',
+    );
+  }
+  const targetUrl = devServerUrl
+    ? new URL(route, devServerUrl).toString()
+    : `${APP_RENDERER_SCHEME}://${APP_RENDERER_HOST}${route}`;
+  const load = (): void => {
+    target.loadURL(targetUrl).catch(() => {
+      if (!target.isDestroyed()) setTimeout(load, 500);
+    });
+  };
+  load();
+}
+
+function openSettingsWindow(section?: SettingsSectionTarget): void {
+  if (settingsWindow && !settingsWindow.isDestroyed()) {
+    if (settingsWindow.isMinimized()) settingsWindow.restore();
+    settingsWindow.show();
+    settingsWindow.focus();
+    if (section) settingsWindow.webContents.send('settings-navigate', section);
+    return;
+  }
+
+  const useDarkBackground = assistantTilePreferences.theme === 'dark'
+    || (assistantTilePreferences.theme === 'system' && nativeTheme.shouldUseDarkColors);
+  const target = new BrowserWindow({
+    width: 1040,
+    height: 760,
+    minWidth: 760,
+    minHeight: 640,
+    show: false,
+    center: true,
+    title: '设置与来源 · DesktopConsole',
+    backgroundColor: useDarkBackground ? '#171b1a' : '#f0f5f3',
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: path.join(__dirname, '../preload/settings.js'),
+      nodeIntegration: false,
+      contextIsolation: true,
+      sandbox: true,
+      webSecurity: true,
+      allowRunningInsecureContent: false,
+      spellcheck: false,
+      devTools: !app.isPackaged,
+    },
+  });
+  settingsWindow = target;
+  target.setMenuBarVisibility(false);
+  hardenRendererWindow(target);
+  target.webContents.on('render-process-gone', (_event, details) => {
+    logAppEvent('error', 'Settings renderer process exited', {
+      reason: details.reason,
+      exitCode: details.exitCode,
+    });
+  });
+  target.once('ready-to-show', () => {
+    if (!target.isDestroyed()) {
+      target.show();
+      target.focus();
+      if (section) target.webContents.send('settings-navigate', section);
+    }
+  });
+  target.on('closed', () => {
+    if (settingsWindow === target) settingsWindow = null;
+  });
+  loadRendererRoute(target, '/settings');
+}
+
 function createWindowForDisplay(display: Electron.Display, show = !shouldStartHidden) {
   // 如果该显示器已有窗口，跳过
   if (windows.has(display.id)) return;
 
+  const initialSize = assistantTilePlacement(display.id)?.size || 'compact';
   const initialBounds = restoreAssistantTileBounds(assistantTilePlacement(display.id), display.workArea);
 
   const win = new BrowserWindow({
@@ -901,13 +1435,9 @@ function createWindowForDisplay(display: Electron.Display, show = !shouldStartHi
     }
   });
 
-  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  win.webContents.on('will-navigate', (event, targetUrl) => {
-    if (targetUrl !== win.webContents.getURL()) event.preventDefault();
-  });
-  win.webContents.on('will-attach-webview', (event) => event.preventDefault());
-  win.webContents.session.setPermissionCheckHandler(() => false);
-  win.webContents.session.setPermissionRequestHandler((_webContents, _permission, callback) => callback(false));
+  applyAssistantTileWindowShape(win, initialSize);
+
+  hardenRendererWindow(win);
   win.webContents.on('render-process-gone', (_event, details) => {
     logAppEvent('error', 'Renderer process exited', {
       displayId: display.id,
@@ -926,21 +1456,7 @@ function createWindowForDisplay(display: Electron.Display, show = !shouldStartHi
     }, 750);
   });
   win.on('unresponsive', () => logAppEvent('warning', 'Panel window became unresponsive', { displayId: display.id }));
-  const requestedDevServerUrl = process.env.VITE_DEV_SERVER_URL;
-  const devServerUrl = normalizeRendererDevServerUrl(requestedDevServerUrl, app.isPackaged);
-  if (requestedDevServerUrl && !devServerUrl) {
-    console.error('[Security] ignored unsafe VITE_DEV_SERVER_URL; only unpackaged loopback HTTP is allowed');
-  }
-  if (devServerUrl) {
-    const loadDevServer = () => {
-      win.loadURL(devServerUrl).catch(() => {
-        if (!win.isDestroyed()) setTimeout(loadDevServer, 500);
-      });
-    };
-    loadDevServer();
-  } else {
-    win.loadURL(`${APP_RENDERER_SCHEME}://${APP_RENDERER_HOST}/`);
-  }
+  loadRendererRoute(win, '/');
 
   win.setAlwaysOnTop(isOnTop, isOnTop ? 'floating' : undefined as any);
 
@@ -1013,6 +1529,7 @@ function buildTrayMenu() {
   const runtimeStatus = qqRuntimeManager?.getCachedStatus();
   const aggregationSnapshot = informationAggregationService?.getSnapshot({ limit: 30 });
   const assistantSnapshot = assistantControlService?.getCachedSnapshot();
+  const quickLaunchSnapshot = buildQuickLaunchSnapshot();
   const runtimeSnapshot = buildDesktopRuntimeSnapshot();
   const panelsVisible = [...windows.values()].some((win) => !win.isDestroyed() && win.isVisible());
   const nextAgendaLabel = assistantSnapshot?.nextAgenda
@@ -1102,6 +1619,10 @@ function buildTrayMenu() {
       click: () => { void revealDesktopRuntimeTarget('data'); },
     },
     {
+      label: '从本地备份恢复…',
+      click: () => { void restoreLocalDesktopBackup(); },
+    },
+    {
       label: '打开备份目录',
       click: () => { void revealDesktopRuntimeTarget('backups'); },
     },
@@ -1136,22 +1657,24 @@ function buildTrayMenu() {
       click: () => openAssistantCenter('capture'),
     },
     {
-      label: assistantSnapshot?.quickActions.codex.label || '打开本地工具',
-      enabled: assistantSnapshot?.quickActions.codex.available === true,
-      click: () => {
-        void executeAssistantQuickAction('codex').then((result) => {
-          if (!result.success && Notification.isSupported()) new Notification({ title: '快捷执行', body: result.error || '无法打开本地工具' }).show();
-        });
-      },
+      label: '快速打开',
+      submenu: quickLaunchSnapshot.items.length > 0
+        ? quickLaunchSnapshot.items.map((item) => ({
+            label: item.label,
+            enabled: item.available,
+            click: () => {
+              void executeQuickLaunchItem(item.id).then((result) => {
+                if (!result.success && Notification.isSupported()) {
+                  new Notification({ title: '快速打开', body: result.error || `无法打开 ${item.label}` }).show();
+                }
+              });
+            },
+          }))
+        : [{ label: '尚未配置项目', enabled: false }],
     },
     {
-      label: assistantSnapshot?.quickActions.entertainment.label || '打开常用链接',
-      enabled: assistantSnapshot?.quickActions.entertainment.available !== false,
-      click: () => {
-        void executeAssistantQuickAction('entertainment').then((result) => {
-          if (!result.success && Notification.isSupported()) new Notification({ title: '快捷执行', body: result.error || '无法打开常用链接' }).show();
-        });
-      },
+      label: '设置与来源…',
+      click: () => openSettingsWindow(),
     },
     { label: '运行维护', submenu: maintenanceMenuItems },
     { type: 'separator' },
@@ -1160,25 +1683,14 @@ function buildTrayMenu() {
       label: '切换到个人模式',
       enabled: Boolean(qqRuntimeManager) && !runtimeStatus?.transitioning,
       click: () => {
-        void switchManagedQQRuntime('personal').then((result) => {
-          if (!result.success && Notification.isSupported()) {
-            new Notification({ title: 'QQ 模式切换', body: result.error || '切换失败' }).show();
-          }
-        });
+        void switchManagedQQRuntimeFromTray('personal');
       },
     },
     {
       label: '切换到自动模式',
       enabled: Boolean(qqRuntimeManager) && !runtimeStatus?.transitioning,
       click: () => {
-        void switchManagedQQRuntime('bot').then((result) => {
-          if (!result.success && Notification.isSupported()) {
-            const body = result.requiresForce
-              ? 'QQ 未能正常退出，请确认其状态后再决定是否强制切换。'
-              : (result.error || '切换失败');
-            new Notification({ title: 'QQ 模式切换', body }).show();
-          }
-        });
+        void switchManagedQQRuntimeFromTray('bot');
       },
     },
     { type: 'separator' },
@@ -1220,7 +1732,16 @@ function createTray() {
 }
 
 app.whenReady().then(async () => {
+  if (!hasSingleInstanceLock || initialRuntimeCommand === 'shutdown') return;
   const userDataPath = app.getPath('userData');
+  try {
+    const restore = applyPendingDesktopRestore(userDataPath);
+    if (restore.message) await dialog.showMessageBox({ type: restore.restored ? 'info' : 'warning', title: '备份恢复', message: restore.message });
+  } catch (error) {
+    dialog.showErrorBox('恢复事务需要处理', (error instanceof Error ? error.message : '恢复状态无效') + '\n为保护本地数据，应用暂不加载服务。请保留数据目录和 backups 中的恢复前副本。');
+    app.exit(1);
+    return;
+  }
   registerRendererProtocols();
   try {
     initializeAppLogger(userDataPath);
@@ -1288,9 +1809,7 @@ app.whenReady().then(async () => {
     briefRelayConfig,
     app.getPath('userData'),
   );
-  assistantBriefRelay.on('status', (status: AssistantBriefRelayStatus) => {
-    broadcastAssistantBriefRelayStatus(status);
-  });
+  assistantBriefRelay.on('status', handleAssistantBriefRelayStatus);
   assistantBriefAutoSync = new AssistantBriefAutoSync(
     briefRelayConfig?.autoSync,
     app.getPath('userData'),
@@ -1302,17 +1821,13 @@ app.whenReady().then(async () => {
       isOnBatteryPower: () => powerMonitor.isOnBatteryPower(),
     },
   );
-  assistantBriefAutoSync.on('status', (status: AssistantBriefAutoSyncStatus) => {
-    broadcastAssistantBriefAutoSyncStatus(status);
-  });
+  assistantBriefAutoSync.on('status', handleAssistantBriefAutoSyncStatus);
   assistantDeviceService = new AssistantDeviceService(briefRelayConfig);
-  assistantDeviceService.on('snapshot', (snapshot: AssistantDeviceRegistrySnapshot) => {
-    broadcastAssistantDeviceRegistry(snapshot);
-  });
+  assistantDeviceService.on('snapshot', handleAssistantDeviceRegistry);
   assistantControlService = new AssistantControlService({
     userDataPath: app.getPath('userData'),
     getAgendaSnapshot: (now, upcomingCount) => agendaService!.getSnapshot(now, upcomingCount),
-    getActionSnapshot: (now) => assistantActionService!.getSnapshot({ limit: 500 }, now),
+    getActionSnapshot: (now) => assistantActionService!.getReminderSnapshot(now),
     codexSearchRoots: process.platform === 'win32'
       ? [path.join(app.getPath('home'), 'AppData', 'Local', 'OpenAI', 'Codex', 'bin')]
       : [],
@@ -1339,20 +1854,12 @@ app.whenReady().then(async () => {
     notification.on('click', () => openAssistantCenter('reminders', payload.item.id));
     notification.show();
   });
-  informationAggregationService.on('snapshot', (snapshot: AggregationSnapshot) => {
-    broadcastAggregationSnapshot(snapshot);
-    buildTrayMenu();
-    assistantBriefAutoSync?.notifyLocalChange();
-  });
-  qqRuntimeManager.on('status', (status: QQRuntimeStatus) => {
-    broadcastQQRuntimeStatus(status);
-    informationAggregationService?.setRuntimeStatus(status);
-    buildTrayMenu();
-  });
-  informationAggregationService.setRuntimeStatus(qqRuntimeManager.getCachedStatus());
+  informationAggregationService.on('snapshot', handleAggregationSnapshot);
+  qqRuntimeManager.on('status', handleQQRuntimeStatus);
+  informationAggregationService.setSourceReady(isQQInformationSourceReady(qqRuntimeManager.getCachedStatus()));
   informationAggregationService.start();
   qqRuntimeManager.startMonitoring();
-  powerMonitor.on('resume', notifyAssistantBriefAutoSyncEnvironmentChange);
+  powerMonitor.on('resume', refreshDesktopAfterResume);
   powerMonitor.on('on-ac', notifyAssistantBriefAutoSyncEnvironmentChange);
   powerMonitor.on('on-battery', notifyAssistantBriefAutoSyncEnvironmentChange);
   assistantBriefAutoSync.start();
@@ -1381,6 +1888,8 @@ app.whenReady().then(async () => {
     });
     return { success: true };
   });
+
+  ipcMain.handle('settings:getTheme', () => assistantTilePreferences.theme);
 
   ipcMain.handle('assistantControl:getSnapshot', async () => {
     if (!assistantControlService) throw new Error('助手控制服务未初始化');
@@ -1463,6 +1972,18 @@ app.whenReady().then(async () => {
     return executeAssistantQuickAction(action);
   });
 
+  ipcMain.handle('quickLaunch:getSnapshot', () => buildQuickLaunchSnapshot());
+
+  ipcMain.handle('quickLaunch:execute', (_event, itemId: unknown) => executeQuickLaunchItem(itemId));
+
+  ipcMain.handle('settings:openSection', (_event, section: unknown) => {
+    if (section !== 'agenda' && section !== 'assistant') {
+      return { success: false, error: '未知的设置页面' };
+    }
+    openSettingsWindow(section);
+    return { success: true };
+  });
+
   ipcMain.handle('agenda:getSnapshot', async (_event, options?: { upcomingCount?: number }) => {
     if (!agendaService) {
       return { generatedAt: new Date().toISOString(), next: null, upcoming: [], hidden: [], warnings: ['日程服务未初始化'] };
@@ -1499,6 +2020,57 @@ app.whenReady().then(async () => {
     return result;
   });
 
+  ipcMain.handle('agenda:getManualEvents', (): ManualAgendaEventsSnapshot => {
+    if (!agendaService) throw new Error('日程服务未初始化');
+    return agendaService.getManualEventsSnapshot();
+  });
+
+  ipcMain.handle('agenda:createManualEvent', async (
+    _event,
+    request: unknown,
+  ): Promise<ManualAgendaEventMutationResult> => {
+    if (!agendaService) throw new Error('日程服务未初始化');
+    if (!isRecord(request) || !jsonByteLengthWithin(request, 32 * 1024)) {
+      throw new Error('人工日程参数无效或超过 32 KB 限制');
+    }
+    const result = await agendaService.createManualEvent(
+      request as unknown as CreateManualAgendaEventRequest,
+    );
+    await assistantControlService?.refresh(new Date(), false);
+    assistantBriefAutoSync?.notifyLocalChange();
+    return result;
+  });
+
+  ipcMain.handle('agenda:updateManualEvent', async (
+    _event,
+    request: unknown,
+  ): Promise<ManualAgendaEventMutationResult> => {
+    if (!agendaService) throw new Error('日程服务未初始化');
+    if (!isRecord(request) || !jsonByteLengthWithin(request, 32 * 1024)) {
+      throw new Error('人工日程参数无效或超过 32 KB 限制');
+    }
+    const result = await agendaService.updateManualEvent(
+      request as unknown as UpdateManualAgendaEventRequest,
+    );
+    await assistantControlService?.refresh(new Date(), false);
+    assistantBriefAutoSync?.notifyLocalChange();
+    return result;
+  });
+
+  ipcMain.handle('agenda:deleteManualEvent', async (
+    _event,
+    eventId: unknown,
+  ): Promise<ManualAgendaEventMutationResult> => {
+    if (!agendaService) throw new Error('日程服务未初始化');
+    if (typeof eventId !== 'string' || eventId.length > 96) {
+      throw new Error('人工日程 ID 无效');
+    }
+    const result = await agendaService.deleteManualEvent(eventId);
+    await assistantControlService?.refresh(new Date(), false);
+    assistantBriefAutoSync?.notifyLocalChange();
+    return result;
+  });
+
   ipcMain.handle('assistantAction:getSnapshot', (_event, options?: AssistantActionSnapshotOptions) => {
     if (!assistantActionService) throw new Error('行动收件箱未初始化');
     const requestedLimit = isRecord(options) ? Number(options.limit) : undefined;
@@ -1507,6 +2079,16 @@ app.whenReady().then(async () => {
       includeDismissed: isRecord(options) && options.includeDismissed === true,
       limit: Number.isFinite(requestedLimit) ? requestedLimit : undefined,
     });
+  });
+
+  ipcMain.handle('assistantAction:query', (_event, request: unknown) => {
+    if (!assistantActionService) throw new Error('事项服务未初始化');
+    return assistantActionService.queryActions(request);
+  });
+
+  ipcMain.handle('assistantAction:batchUpdate', (_event, request: unknown) => {
+    if (!assistantActionService) throw new Error('事项服务未初始化');
+    return assistantActionService.batchUpdate(request);
   });
 
   ipcMain.handle('assistantAction:create', (_event, request: unknown) => {
@@ -1522,6 +2104,11 @@ app.whenReady().then(async () => {
       await recordAssistantExecution('complete-action', true, { source: 'action', sourceId: result.action.id });
     }
     return result;
+  });
+
+  ipcMain.handle('assistantAction:updateFocus', (_event, request: unknown) => {
+    if (!assistantActionService) throw new Error('行动收件箱未初始化');
+    return assistantActionService.updateFocus(request);
   });
 
   ipcMain.handle('assistantAction:openTarget', async (_event, actionId: unknown): Promise<AssistantActionTargetOpenResult> => {
@@ -1692,27 +2279,119 @@ app.whenReady().then(async () => {
     return getConfigurationDiagnostics({ probeRuntime: isRecord(options) && options.probeRuntime === true });
   });
 
+  ipcMain.handle('configuration:pickPath', async (
+    event,
+    kind: unknown,
+  ): Promise<ConfigurationPathPickerResult> => {
+    const allowedKinds = new Set<ConfigurationPathKind>([
+      'schedule-file',
+      'executable',
+      'shortcut',
+      'script',
+      'directory',
+    ]);
+    if (typeof kind !== 'string' || !allowedKinds.has(kind as ConfigurationPathKind)) {
+      return { success: false, error: '未知的路径选择类型' };
+    }
+    const selectedKind = kind as ConfigurationPathKind;
+    const options: Electron.OpenDialogOptions = {
+      title: selectedKind === 'directory' ? '选择目录' : '选择文件',
+      properties: selectedKind === 'directory' ? ['openDirectory'] : ['openFile'],
+      filters: selectedKind === 'schedule-file'
+        ? [{ name: '旧版时间表文件', extensions: ['xls'] }]
+        : selectedKind === 'executable'
+          ? [{ name: '可执行文件', extensions: ['exe'] }]
+          : selectedKind === 'shortcut'
+            ? [{ name: '程序或快捷方式', extensions: ['exe', 'lnk'] }]
+            : selectedKind === 'script'
+              ? [{ name: '脚本或程序', extensions: ['bat', 'cmd', 'exe'] }]
+              : undefined,
+    };
+    try {
+      const parent = BrowserWindow.fromWebContents(event.sender);
+      const result = parent
+        ? await dialog.showOpenDialog(parent, options)
+        : await dialog.showOpenDialog(options);
+      if (result.canceled || result.filePaths.length === 0) {
+        return { success: false, cancelled: true };
+      }
+      return { success: true, path: result.filePaths[0] };
+    } catch (error: any) {
+      return { success: false, error: error?.message || '无法选择路径' };
+    }
+  });
+
+  ipcMain.handle('configuration:testConnection', async (
+    _event,
+    kind: unknown,
+    draft: unknown,
+  ): Promise<ConfigurationConnectionTestResult> => {
+    if (!['agenda', 'qq', 'relay'].includes(String(kind))) {
+      throw new Error('未知的连接检查类型');
+    }
+    const selectedKind = kind as ConfigurationConnectionKind;
+    if (!isRecord(draft) || !jsonByteLengthWithin(draft, 1024 * 1024)) {
+      return connectionTestResult(
+        selectedKind,
+        false,
+        'blocked',
+        '配置草稿无效或超过 1 MB 限制',
+        [],
+        selectedKind === 'qq'
+          ? 'localhost-only'
+          : selectedKind === 'relay' ? 'configured-endpoint' : 'none',
+      );
+    }
+    try {
+      return await testConfigurationConnection(
+        selectedKind,
+        draft as unknown as PersonalConfigDraft,
+      );
+    } catch (error: any) {
+      return connectionTestResult(
+        selectedKind,
+        false,
+        'blocked',
+        '检查未通过',
+        [error?.message || '未知错误'],
+        selectedKind === 'qq'
+          ? 'localhost-only'
+          : selectedKind === 'relay' ? 'configured-endpoint' : 'none',
+      );
+    }
+  });
+
   ipcMain.handle('configuration:save', async (_event, draft: unknown): Promise<SavePersonalConfigResult> => {
     try {
       if (!isRecord(draft) || !jsonByteLengthWithin(draft, 1024 * 1024)) {
         throw new Error('个人配置数据无效或超过 1 MB 限制');
       }
+      if (qqRuntimeManager?.getCachedStatus().transitioning) {
+        throw new Error('QQ 运行模式正在切换，请等待切换完成后再保存');
+      }
+      if (informationAggregationService?.getSnapshot({ limit: 1 }).state === 'syncing') {
+        throw new Error('信息来源正在同步，请等待本次同步完成后再保存');
+      }
       const normalized = normalizePersonalConfigDraft(draft as unknown as PersonalConfigDraft, loadedPersonalConfig?.config);
-      loadedPersonalConfig = savePersonalConfigFile(
+      const validationWarnings = validatePersonalConfig(normalized);
+      if (validationWarnings.length > 0) {
+        throw new Error('配置校验未通过：' + validationWarnings.join('；'));
+      }
+      const saved = savePersonalConfigFile(
         app.getPath('userData'),
         normalized,
         loadedPersonalConfig?.sourcePath,
       );
-      personalConfigRestartRequired = true;
+      await applyLoadedPersonalConfiguration(saved);
       const snapshot = await getConfigurationDiagnostics();
-      return { success: true, snapshot, restartRequired: true };
+      return { success: true, snapshot, restartRequired: false };
     } catch (error: any) {
       const snapshot = await getConfigurationDiagnostics();
       return {
         success: false,
         error: error?.message || '保存个人配置失败',
         snapshot,
-        restartRequired: personalConfigRestartRequired,
+        restartRequired: false,
       };
     }
   });
@@ -2216,7 +2895,7 @@ app.whenReady().then(async () => {
   scheduleAutomaticBackup();
 
   // 注册全局快捷键 Ctrl+Shift+D 显示或隐藏面板
-  if (!globalShortcut.register('Ctrl+Shift+D', togglePanel)) {
+  if (!isolatedUserDataPath && !globalShortcut.register('Ctrl+Shift+D', togglePanel)) {
     desktopRuntimeWarnings.push('全局快捷键 Ctrl+Shift+D 注册失败，可能已被其他程序占用');
     logAppEvent('warning', 'Global shortcut registration failed', { accelerator: 'Ctrl+Shift+D' });
     broadcastDesktopRuntimeSnapshot();
@@ -2225,7 +2904,17 @@ app.whenReady().then(async () => {
   // 监听显示器变化（插拔显示器）
   screen.on('display-added', () => buildTrayMenu());
   screen.on('display-removed', (_, display) => {
+    const removedWindow = windows.get(display.id);
+    const wasVisible = Boolean(removedWindow && !removedWindow.isDestroyed() && removedWindow.isVisible());
     activeDisplayIds.delete(display.id);
+    if (removedWindow && wasVisible && activeDisplayIds.size === 0) {
+      removedWindow.once('closed', () => {
+        const primary = screen.getPrimaryDisplay();
+        activeDisplayIds.add(primary.id);
+        createWindowForDisplay(primary, true);
+        buildTrayMenu();
+      });
+    }
     removeWindowForDisplay(display.id);
     buildTrayMenu();
   });
@@ -2252,7 +2941,7 @@ app.on('will-quit', () => {
   informationAggregationService?.stop();
   assistantControlService?.stop();
   assistantBriefAutoSync?.stop();
-  powerMonitor.removeListener('resume', notifyAssistantBriefAutoSyncEnvironmentChange);
+  powerMonitor.removeListener('resume', refreshDesktopAfterResume);
   powerMonitor.removeListener('on-ac', notifyAssistantBriefAutoSyncEnvironmentChange);
   powerMonitor.removeListener('on-battery', notifyAssistantBriefAutoSyncEnvironmentChange);
   qqRuntimeManager?.stopMonitoring();

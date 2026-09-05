@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type KeyboardEvent } from 'react';
 import type {
   AggregatedTopic,
   AggregationFeedback,
@@ -6,19 +6,24 @@ import type {
   AgendaItem,
   AgendaSnapshot,
   AssistantActionSnapshot,
+  AssistantActionQuery,
+  AssistantActionPage,
+  AssistantActionBatchRequest,
   AssistantControlSnapshot,
-  AssistantQuickActionKey,
   AssistantThemeMode,
   AssistantTileSize,
   CreateAssistantActionRequest,
+  QuickLaunchSnapshot,
+  SettingsSectionTarget,
   UpdateAgendaItemRequest,
   UpdateAssistantActionRequest,
+  UpdateAssistantFocusRequest,
 } from '../../shared/types';
-import type { ExpandedPanel } from '../App';
+import type { ExpandedPanel, TransientNotice } from '../App';
 import ActionsPanel from './ActionsPanel';
 import AgendaItemEditor from './AgendaItemEditor';
-import AgendaOverview from './AgendaOverview';
 import AssistantTile from './AssistantTile';
+import FocusPanel from './FocusPanel';
 import MonitoringPanel from './MonitoringPanel';
 import {
   BellIcon,
@@ -29,6 +34,7 @@ import {
   ClockIcon,
   CollapseIcon,
   ExpandIcon,
+  FocusIcon,
   LocationIcon,
   MoreIcon,
   SettingsIcon,
@@ -50,8 +56,11 @@ interface ScheduleTileProps {
   loading: boolean;
   now: Date;
   panel: ExpandedPanel;
+  quickLaunch: QuickLaunchSnapshot | null;
   size: AssistantTileSize;
   theme: AssistantThemeMode;
+  transientNotice: TransientNotice | null;
+  transientNoticeExiting: boolean;
   onAggregationFeedback: (
     topicId: string,
     feedback: Exclude<AggregationFeedback, null> | 'clear',
@@ -60,19 +69,36 @@ interface ScheduleTileProps {
   onChangeSize: (size: AssistantTileSize) => void;
   onChangeTheme: (theme: AssistantThemeMode) => void;
   onClearFeedback: () => void;
+  onQueryActions: (request: AssistantActionQuery) => Promise<AssistantActionPage>;
+  onBatchActions: (request: AssistantActionBatchRequest) => Promise<boolean>;
   onCreateAction: (request: CreateAssistantActionRequest) => Promise<boolean>;
   onCreateTopicAction: (topic: AggregatedTopic) => Promise<boolean>;
   onDismissReminder: (reminderId: string) => void;
+  onDismissTransientNotice: () => void;
   onHideAgendaItem: (itemId: string) => Promise<boolean>;
-  onQuickAction: (action: AssistantQuickActionKey) => void;
+  onQuickLaunch: (itemId: string) => void;
+  onOpenSettings: (section: SettingsSectionTarget) => void;
   onRefreshAggregation: () => Promise<boolean>;
   onResetAgendaItem: (itemId: string) => Promise<boolean>;
-  onRestoreAgendaItem: (itemId: string) => Promise<boolean>;
   onSnoozeReminder: (reminderId: string) => void;
   onToggleReminders: (enabled: boolean) => void;
   onUpdateAction: (request: UpdateAssistantActionRequest) => Promise<boolean>;
+  onUpdateFocus: (request: UpdateAssistantFocusRequest) => Promise<boolean>;
   onUpdateAgendaItem: (request: UpdateAgendaItemRequest) => Promise<boolean>;
 }
+
+const PANEL_ITEMS: Array<{ id: ExpandedPanel; label: string }> = [
+  { id: 'schedule', label: '日程' },
+  { id: 'focus', label: '当前关注' },
+  { id: 'actions', label: '事项' },
+  { id: 'monitoring', label: '信息' },
+];
+
+const NOTICE_SOURCE_LABELS: Record<TransientNotice['source'], string> = {
+  qq: 'QQ',
+  cloud: '云端',
+  timer: '定时',
+};
 
 const ATTENTION_LABELS: Record<TileAttentionState, string> = {
   dormant: '安静',
@@ -101,6 +127,16 @@ function timeText(date: Date): string {
   return date.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false });
 }
 
+function calendarDateText(date: Date): string {
+  const calendarDate = date.toLocaleDateString('zh-CN', {
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+  });
+  const weekday = date.toLocaleDateString('zh-CN', { weekday: 'long' });
+  return `${calendarDate} · ${weekday}`;
+}
+
 function timeRange(item: AgendaItem, now: Date, includeDay = true): string {
   const start = new Date(item.start);
   const end = new Date(item.end);
@@ -127,6 +163,17 @@ function termLabel(snapshot: AgendaSnapshot | null): string {
   if (snapshot.term.phase === 'before') return `${snapshot.term.label} · 尚未开始`;
   if (snapshot.term.phase === 'after') return `${snapshot.term.label} · 已结束`;
   return `${snapshot.term.label} · 第 ${snapshot.term.currentWeek} 周`;
+}
+
+function actionDueLabel(value?: string): string {
+  if (!value) return '未安排时间';
+  return new Date(value).toLocaleString('zh-CN', {
+    month: 'numeric',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  });
 }
 
 function AttentionIcon({ attention }: { attention: TileAttentionState }) {
@@ -160,35 +207,53 @@ function ScheduleTile(props: ScheduleTileProps) {
     loading,
     now,
     panel,
+    quickLaunch,
     size,
     theme,
+    transientNotice,
+    transientNoticeExiting,
     onAggregationFeedback,
     onChangePanel,
     onChangeSize,
     onChangeTheme,
     onClearFeedback,
     onCreateAction,
+    onQueryActions,
+    onBatchActions,
     onCreateTopicAction,
     onDismissReminder,
+    onDismissTransientNotice,
     onHideAgendaItem,
-    onQuickAction,
+    onQuickLaunch,
+    onOpenSettings,
     onRefreshAggregation,
     onResetAgendaItem,
-    onRestoreAgendaItem,
     onSnoozeReminder,
     onToggleReminders,
     onUpdateAction,
+    onUpdateFocus,
     onUpdateAgendaItem,
   } = props;
   const [focusWithin, setFocusWithin] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsView, setSettingsView] = useState<'root' | 'quick-launch'>('root');
   const [editingAgendaId, setEditingAgendaId] = useState('');
   const conflict = useMemo(() => findAgendaConflict(agenda?.upcoming || []), [agenda]);
   const dueReminder = assistant?.reminders.pending.find((item) => item.status === 'due');
   const next = agenda?.next || null;
+  const activeAction = useMemo(
+    () => actions?.actions.find((action) => action.id === actions.focus.activeActionId) || null,
+    [actions],
+  );
+  const isCompactFocusMode = size === 'compact' && panel === 'focus';
+  const isCompactFocusEmpty = isCompactFocusMode && !activeAction;
+  const currentDateLabel = calendarDateText(now);
+  const currentTimeLabel = timeText(now);
+  const visibleTransientNotice = !activeAction && size === 'compact' && panel !== 'focus'
+    ? transientNotice
+    : null;
+  const showFocusIdentity = Boolean(activeAction) || panel === 'focus';
   const remindersEnabled = assistant?.settings.reminders.enabled !== false;
-  const primaryActionLabel = assistant?.quickActions.codex.label || '打开本地工具';
-  const secondaryActionLabel = assistant?.quickActions.entertainment.label || '打开常用链接';
   const focused = focusWithin || size === 'expanded';
   const editingAgendaItem = useMemo(
     () =>
@@ -197,18 +262,57 @@ function ScheduleTile(props: ScheduleTileProps) {
       ) || null,
     [agenda, editingAgendaId],
   );
-  const statusText = loading
+  const scheduleStatusText = loading
     ? '正在读取日程'
     : error
       ? `日程读取失败：${error}`
       : conflict
         ? `${conflict[0].title} 与 ${conflict[1].title} 时间冲突`
         : `${ATTENTION_LABELS[attention]}。${next ? `下一项：${next.title}` : '暂无后续安排'}`;
-  const collapsedLabel = next ? `${statusText}，${countdown(next, now)}` : statusText;
+  const statusText = activeAction
+    ? `正在进行：${activeAction.title}`
+    : visibleTransientNotice
+      ? `${NOTICE_SOURCE_LABELS[visibleTransientNotice.source]}提醒：${visibleTransientNotice.status}`
+      : isCompactFocusEmpty
+        ? '当前没有正在进行的事项'
+        : scheduleStatusText;
+  const collapsedLabel = !activeAction && !visibleTransientNotice && next
+    ? `${statusText}，${countdown(next, now)}`
+    : statusText;
+  const headerLabel = activeAction
+    ? '当前关注'
+    : visibleTransientNotice
+      ? '临时提醒'
+      : panel === 'focus'
+        ? '当前关注'
+        : '下一项';
+
+  const openExpanded = () => {
+    if (activeAction) onChangePanel('focus');
+    onChangeSize('expanded');
+  };
+
+  const handlePanelKeyDown = (
+    event: KeyboardEvent<HTMLButtonElement>,
+    currentPanel: ExpandedPanel,
+  ) => {
+    const currentIndex = PANEL_ITEMS.findIndex((item) => item.id === currentPanel);
+    let nextIndex = currentIndex;
+    if (event.key === 'ArrowRight') nextIndex = (currentIndex + 1) % PANEL_ITEMS.length;
+    else if (event.key === 'ArrowLeft') nextIndex = (currentIndex - 1 + PANEL_ITEMS.length) % PANEL_ITEMS.length;
+    else if (event.key === 'Home') nextIndex = 0;
+    else if (event.key === 'End') nextIndex = PANEL_ITEMS.length - 1;
+    else return;
+    event.preventDefault();
+    const nextPanel = PANEL_ITEMS[nextIndex].id;
+    onChangePanel(nextPanel);
+    window.requestAnimationFrame(() => document.getElementById(`tile-tab-${nextPanel}`)?.focus());
+  };
 
   useEffect(() => {
     if (size !== 'expanded') {
       setSettingsOpen(false);
+      setSettingsView('root');
       setEditingAgendaId('');
     }
   }, [size]);
@@ -234,7 +338,11 @@ function ScheduleTile(props: ScheduleTileProps) {
           onFocus={() => setFocusWithin(true)}
           type="button"
         >
-          <AttentionIcon attention={attention} />
+          {activeAction
+            ? <FocusIcon />
+            : visibleTransientNotice
+              ? <BellIcon />
+              : <AttentionIcon attention={attention} />}
           {attention !== 'dormant' && <span aria-hidden="true" className="collapsed-state-mark" />}
         </button>
       </AssistantTile>
@@ -243,7 +351,7 @@ function ScheduleTile(props: ScheduleTileProps) {
 
   return (
     <AssistantTile
-      ariaLabel="下一项日程"
+      ariaLabel={headerLabel}
       attention={attention}
       focused={focused}
       size={size}
@@ -259,22 +367,35 @@ function ScheduleTile(props: ScheduleTileProps) {
         onKeyDown={(event) => {
           if (event.key === 'Escape' && settingsOpen) {
             event.stopPropagation();
-            setSettingsOpen(false);
+            if (settingsView === 'quick-launch') setSettingsView('root');
+            else setSettingsOpen(false);
           }
         }}
       >
         <header className="tile-header">
           <div className="tile-identity">
-            <AttentionIcon attention={attention} />
-            <span>下一项</span>
-            <span className="attention-label">{ATTENTION_LABELS[attention]}</span>
+            {showFocusIdentity
+              ? <FocusIcon />
+              : visibleTransientNotice
+                ? <BellIcon />
+                : <AttentionIcon attention={attention} />}
+            <span>{headerLabel}</span>
+            <span className="attention-label">
+              {activeAction
+                ? '正在进行'
+                : visibleTransientNotice
+                  ? NOTICE_SOURCE_LABELS[visibleTransientNotice.source]
+                  : panel === 'focus'
+                    ? `${actions?.counts.focused || 0}/${actions?.focus.limit || 3}`
+                    : ATTENTION_LABELS[attention]}
+            </span>
           </div>
           <div className="tile-header-actions">
             <button
               aria-label={size === 'compact' ? '放大到完全展开' : '已经完全展开'}
               className="icon-button"
               disabled={size === 'expanded'}
-              onClick={() => onChangeSize('expanded')}
+              onClick={openExpanded}
               title={size === 'compact' ? '放大' : '已经完全展开'}
               type="button"
             >
@@ -295,7 +416,12 @@ function ScheduleTile(props: ScheduleTileProps) {
                 aria-expanded={settingsOpen}
                 aria-label="磁贴设置"
                 className="icon-button"
-                onClick={() => setSettingsOpen((open) => !open)}
+                onClick={() => {
+                  setSettingsOpen((open) => {
+                    if (open) setSettingsView('root');
+                    return !open;
+                  });
+                }}
                 title="设置"
                 type="button"
               >
@@ -305,13 +431,60 @@ function ScheduleTile(props: ScheduleTileProps) {
           </div>
         </header>
 
-        {size === 'compact' ? (
+        {size === 'compact' && visibleTransientNotice ? (
+          <div
+            className="compact-summary compact-notice"
+            data-exiting={transientNoticeExiting}
+            key={visibleTransientNotice.id}
+            aria-label={`临时提醒：${visibleTransientNotice.status}`}
+            role="group"
+          >
+            <div className="compact-time">
+              <strong>{timeText(new Date(visibleTransientNotice.occurredAt))}</strong>
+              <span>{NOTICE_SOURCE_LABELS[visibleTransientNotice.source]}</span>
+            </div>
+            <div className="compact-event">
+              <strong>{visibleTransientNotice.status}</strong>
+              <span>{visibleTransientNotice.title}</span>
+            </div>
+            <button
+              aria-label="解除临时提醒"
+              className="compact-notice-dismiss"
+              onClick={onDismissTransientNotice}
+              type="button"
+            >
+              解除
+            </button>
+          </div>
+        ) : size === 'compact' ? (
           <button
+            aria-label={isCompactFocusEmpty
+              ? `${currentDateLabel} ${currentTimeLabel}。打开当前关注`
+              : undefined}
             className="compact-summary"
-            onClick={() => onChangeSize('expanded')}
+            onClick={openExpanded}
             type="button"
           >
-            {loading ? (
+            {activeAction ? (
+              <>
+                <div className="compact-time">
+                  <strong>正在进行</strong>
+                  <span>优先级 {activeAction.priorityScore.toLocaleString('zh-CN', { maximumFractionDigits: 3 })}</span>
+                </div>
+                <div className="compact-event">
+                  <strong>{activeAction.title}</strong>
+                  <span>{actionDueLabel(activeAction.dueAt)}</span>
+                </div>
+                <ChevronIcon className="compact-chevron" />
+              </>
+            ) : isCompactFocusEmpty ? (
+              <div className="compact-empty">
+                <strong>
+                  <time dateTime={now.toISOString()}>{currentTimeLabel}</time>
+                </strong>
+                <span>{currentDateLabel}</span>
+              </div>
+            ) : loading ? (
               <div aria-busy="true" aria-label="正在读取日程" className="schedule-loading">
                 <span />
                 <span />
@@ -342,80 +515,131 @@ function ScheduleTile(props: ScheduleTileProps) {
           </button>
         ) : (
           <div className="expanded-layout">
-            <nav aria-label="磁贴内容" className="tile-tabs">
-              <button
-                aria-pressed={panel === 'schedule'}
-                onClick={() => onChangePanel('schedule')}
-                type="button"
-              >
-                日程
-              </button>
-              <button
-                aria-pressed={panel === 'actions'}
-                onClick={() => onChangePanel('actions')}
-                type="button"
-              >
-                事项
-              </button>
-              <button
-                aria-pressed={panel === 'monitoring'}
-                onClick={() => onChangePanel('monitoring')}
-                type="button"
-              >
-                信息
-              </button>
-            </nav>
+            <div aria-label="磁贴内容" className="tile-tabs" role="tablist">
+              {PANEL_ITEMS.map((item) => (
+                <button
+                  aria-controls={`tile-panel-${item.id}`}
+                  aria-selected={panel === item.id}
+                  id={`tile-tab-${item.id}`}
+                  key={item.id}
+                  onClick={() => onChangePanel(item.id)}
+                  onKeyDown={(event) => handlePanelKeyDown(event, item.id)}
+                  role="tab"
+                  tabIndex={panel === item.id ? 0 : -1}
+                  type="button"
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
 
             {settingsOpen && (
               <aside aria-label="磁贴设置" className="tile-settings" id="tile-settings">
-                <div className="settings-heading">
-                  <SettingsIcon />
-                  <strong>显示与提醒</strong>
-                </div>
-                <fieldset className="theme-choice">
-                  <legend>主题</legend>
-                  {(['system', 'light', 'dark'] as const).map((mode) => (
-                    <label key={mode}>
-                      <input
-                        checked={theme === mode}
-                        name="theme"
-                        onChange={() => onChangeTheme(mode)}
-                        type="radio"
-                      />
+                {settingsView === 'root' ? (
+                  <>
+                    <div className="settings-heading">
+                      <SettingsIcon />
+                      <strong>显示与提醒</strong>
+                    </div>
+                    <fieldset className="theme-choice">
+                      <legend>主题</legend>
+                      {(['system', 'light', 'dark'] as const).map((mode) => (
+                        <label key={mode}>
+                          <input
+                            checked={theme === mode}
+                            name="theme"
+                            onChange={() => onChangeTheme(mode)}
+                            type="radio"
+                          />
+                          <span>
+                            {mode === 'system' ? '跟随系统' : mode === 'light' ? '浅色' : '深色'}
+                          </span>
+                        </label>
+                      ))}
+                    </fieldset>
+                    <button
+                      className="settings-action"
+                      onClick={() => onToggleReminders(!remindersEnabled)}
+                      type="button"
+                    >
+                      {remindersEnabled ? <BellIcon /> : <BellOffIcon />}
+                      <span>{remindersEnabled ? '提醒已开启' : '提醒已静音'}</span>
+                    </button>
+                    <button
+                      className="settings-action settings-action--disclosure"
+                      onClick={() => setSettingsView('quick-launch')}
+                      type="button"
+                    >
+                      <span>快速打开…</span>
+                      <ChevronIcon />
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <div className="settings-heading quick-launch-heading">
+                      <button
+                        aria-label="返回显示与提醒"
+                        className="icon-button quick-launch-back"
+                        onClick={() => setSettingsView('root')}
+                        type="button"
+                      >
+                        <ChevronIcon />
+                      </button>
                       <span>
-                        {mode === 'system' ? '跟随系统' : mode === 'light' ? '浅色' : '深色'}
+                        <strong>快速打开</strong>
+                        <small>选择一个已配置项目</small>
                       </span>
-                    </label>
-                  ))}
-                </fieldset>
-                <button
-                  className="settings-action"
-                  onClick={() => onToggleReminders(!remindersEnabled)}
-                  type="button"
-                >
-                  {remindersEnabled ? <BellIcon /> : <BellOffIcon />}
-                  <span>{remindersEnabled ? '提醒已开启' : '提醒已静音'}</span>
-                </button>
-                <div className="quick-actions" aria-label="快捷操作">
+                    </div>
+                    <div className="quick-launch-list" aria-label="快速打开项目">
+                      {(quickLaunch?.items || []).map((item) => (
+                        <button
+                          disabled={!item.available}
+                          key={item.id}
+                          onClick={() => {
+                            onQuickLaunch(item.id);
+                            setSettingsOpen(false);
+                            setSettingsView('root');
+                          }}
+                          type="button"
+                        >
+                          <span aria-hidden="true" className="quick-launch-mark">
+                            {Array.from(item.label)[0]?.toLocaleUpperCase() || '·'}
+                          </span>
+                          <span>
+                            <strong>{item.label}</strong>
+                            <small>{item.detail}</small>
+                          </span>
+                          <ChevronIcon />
+                        </button>
+                      ))}
+                      {(quickLaunch?.items.length || 0) === 0 && (
+                        <p className="quick-launch-empty">尚未配置快速打开项目。</p>
+                      )}
+                    </div>
                   <button
-                    disabled={assistant?.quickActions.codex.available === false}
-                    onClick={() => onQuickAction('codex')}
+                    className="settings-action"
+                    onClick={() => {
+                      setSettingsOpen(false);
+                      setSettingsView('root');
+                      onOpenSettings('assistant');
+                    }}
                     type="button"
                   >
-                    {primaryActionLabel}
+                    <SettingsIcon />
+                    <span>编辑快速打开列表…</span>
                   </button>
-                  <button
-                    disabled={assistant?.quickActions.entertainment.available === false}
-                    onClick={() => onQuickAction('entertainment')}
-                    type="button"
-                  >
-                    {secondaryActionLabel}
-                  </button>
-                </div>
+                  </>
+                )}
               </aside>
             )}
 
-            <div className="expanded-scroll">
+            <div
+              aria-labelledby={`tile-tab-${panel}`}
+              className="expanded-scroll"
+              id={`tile-panel-${panel}`}
+              role="tabpanel"
+              tabIndex={0}
+            >
               {panel === 'schedule' && editingAgendaItem && (
                 <AgendaItemEditor
                   item={editingAgendaItem}
@@ -501,7 +725,7 @@ function ScheduleTile(props: ScheduleTileProps) {
                       <p>{dueReminder.title}</p>
                       <div className="reminder-actions">
                         <button onClick={() => onSnoozeReminder(dueReminder.id)} type="button">
-                          10 分钟后提醒
+                          {assistant?.settings.reminders.defaultSnoozeMinutes ?? 10} 分钟后提醒
                         </button>
                         <button
                           aria-label="标记此提醒为已处理"
@@ -556,36 +780,35 @@ function ScheduleTile(props: ScheduleTileProps) {
                       <span>{agenda?.warnings[0]}</span>
                     </div>
                   )}
-                  {(agenda?.hidden.length || 0) > 0 && (
-                    <details className="hidden-agenda">
-                      <summary>已删除 / 隐藏 {agenda?.hidden.length} 项</summary>
-                      <ul>
-                        {agenda?.hidden.map((item) => (
-                          <li key={item.id}>
-                            <span>
-                              <strong>{item.title}</strong>
-                              <small>{timeRange(item, now)}</small>
-                              {item.unifiedNote && <small>统一备注 · {item.unifiedNote}</small>}
-                            </span>
-                            <button onClick={() => void onRestoreAgendaItem(item.id)} type="button">
-                              恢复
-                            </button>
-                          </li>
-                        ))}
-                      </ul>
-                    </details>
-                  )}
                   {!loading && !error && (
-                    <AgendaOverview
-                      items={agenda?.upcoming || []}
-                      now={now}
-                      onEdit={setEditingAgendaId}
-                    />
+                    <button
+                      className="schedule-manage-button"
+                      onClick={() => onOpenSettings('agenda')}
+                      type="button"
+                    >
+                      <SettingsIcon />
+                      <span>
+                        <strong>管理全部日程</strong>
+                        <small>在独立设置页浏览、编辑和恢复未来安排</small>
+                      </span>
+                      <ChevronIcon />
+                    </button>
                   )}
                 </div>
               )}
+              {panel === 'focus' && (
+                <FocusPanel
+                  error={actionsError}
+                  onCreate={onCreateAction}
+                  onUpdate={onUpdateAction}
+                  onUpdateFocus={onUpdateFocus}
+                  snapshot={actions}
+                />
+              )}
               {panel === 'actions' && (
                 <ActionsPanel
+                  onQuery={onQueryActions}
+                  onBatch={onBatchActions}
                   error={actionsError}
                   onCreate={onCreateAction}
                   onUpdate={onUpdateAction}

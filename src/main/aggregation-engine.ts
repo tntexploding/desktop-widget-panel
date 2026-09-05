@@ -1,4 +1,5 @@
 import { createHash } from 'crypto';
+import type { GroupMessageInput } from './information-source';
 import type {
   AggregatedTopic,
   AggregationFeedback,
@@ -11,21 +12,6 @@ import type {
   InformationAggregationGroupConfig,
   InformationAggregationConfig,
 } from './personal-config';
-
-export interface QQMessageLike {
-  messageId: number;
-  time: number;
-  senderId: number;
-  senderName: string;
-  content: Array<{
-    type: string;
-    text?: string;
-    url?: string;
-    faceId?: string;
-    qq?: string;
-    raw?: string;
-  }> | string;
-}
 
 export interface NormalizedGroupMessage {
   id: string;
@@ -111,7 +97,7 @@ function normalizedKeywordSet(values: string[] | undefined): string[] {
   return [...new Set((values || []).map(normalizeKeyword).filter(Boolean))];
 }
 
-export function extractQQMessageText(content: QQMessageLike['content']): string {
+export function extractQQMessageText(content: GroupMessageInput['content']): string {
   if (typeof content === 'string') return boundedMessageText(content.replace(/\[CQ:[^\]]+\]/g, ' '));
   if (!Array.isArray(content)) return '';
   return boundedMessageText(content.slice(0, 1000).map((segment) => {
@@ -127,7 +113,7 @@ export function extractQQMessageText(content: QQMessageLike['content']): string 
 }
 
 export function normalizeGroupMessage(
-  message: QQMessageLike,
+  message: GroupMessageInput,
   group: InformationAggregationGroupConfig,
 ): NormalizedGroupMessage | null {
   const sentAt = new Date(Number(message.time) * 1000);

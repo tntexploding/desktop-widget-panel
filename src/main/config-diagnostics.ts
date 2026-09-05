@@ -7,12 +7,13 @@ import type {
   DiagnosticCheckStatus,
   PersonalConfigDraft,
   QQRuntimeStatus,
+  QuickLaunchItemType,
 } from '../shared/types';
 import type {
   LoadedPersonalConfig,
   PersonalConfig,
 } from './personal-config';
-import { resolveBriefRelayConfig } from './personal-config';
+import { DEFAULT_QUICK_LAUNCH_ITEMS, resolveBriefRelayConfig } from './personal-config';
 import { isValidBriefRelayToken, normalizeBriefRelayBaseUrl } from './brief-relay-endpoint';
 
 const DEFAULT_PERIODS: Record<string, { start: string; end: string }> = {
@@ -73,6 +74,11 @@ export function createPersonalConfigDraft(config: PersonalConfig): PersonalConfi
   const relay = config.briefRelay;
   const effectiveRelay = resolveBriefRelayConfig(config);
   return {
+    quickLaunch: {
+      items: (config.quickLaunch?.items || DEFAULT_QUICK_LAUNCH_ITEMS)
+        .slice(0, 20)
+        .map((item) => ({ ...item })),
+    },
     agenda: {
       term: term ? {
         id: term.id || '2026-fall',
@@ -109,7 +115,7 @@ export function createPersonalConfigDraft(config: PersonalConfig): PersonalConfi
       },
     },
     informationAggregation: {
-      enabled: aggregation?.enabled ?? true,
+      enabled: aggregation?.enabled ?? false,
       pollIntervalMs: aggregation?.pollIntervalMs || 30000,
       historyCountPerGroup: aggregation?.historyCountPerGroup || 80,
       retentionDays: aggregation?.retentionDays || 7,
@@ -150,11 +156,26 @@ export function normalizePersonalConfigDraft(draft: PersonalConfigDraft, current
   const aggregation = draft.informationAggregation;
   const relay = draft.briefRelay;
   const submittedRelayToken = clean(relay?.writeToken);
+  const quickLaunchItems = Array.isArray(draft.quickLaunch?.items)
+    ? draft.quickLaunch.items.slice(0, 20).map((item) => {
+        const requestedType = clean(item?.type, 'url', 32);
+        const type: QuickLaunchItemType = ['codex', 'application', 'url'].includes(requestedType)
+          ? requestedType as QuickLaunchItemType
+          : 'url';
+        return {
+          id: clean(item?.id, '', 64),
+          label: clean(item?.label, '', 80),
+          type,
+          target: clean(item?.target),
+        };
+      })
+    : [];
   return {
+    quickLaunch: { items: quickLaunchItems },
     agenda: {
       term: term ? {
-        id: clean(term.id, 'current-term', 64),
-        label: clean(term.label, '当前学期', 120),
+        id: clean(term.id, 'current-cycle', 64),
+        label: clean(term.label, '当前周期', 120),
         timezone: clean(term.timezone, 'Asia/Shanghai', 64),
         utcOffset: clean(term.utcOffset, '+08:00', 16),
         weekOneMonday: clean(term.weekOneMonday, '', 16),
@@ -190,7 +211,7 @@ export function normalizePersonalConfigDraft(draft: PersonalConfigDraft, current
       },
     },
     informationAggregation: {
-      enabled: aggregation?.enabled !== false,
+      enabled: aggregation?.enabled === true,
       pollIntervalMs: numberValue(aggregation?.pollIntervalMs, 30000, 15000, 600000),
       historyCountPerGroup: numberValue(aggregation?.historyCountPerGroup, 80, 10, 200),
       retentionDays: numberValue(aggregation?.retentionDays, 7, 1, 90),
@@ -254,7 +275,7 @@ function runtimeCheck(status?: QQRuntimeStatus): DiagnosticCheck {
     return { id: 'qq-runtime-state', category: 'qq', label: '当前 QQ 运行态', status: 'skipped', summary: '未配置运行态管理' };
   }
   if (status.mode === 'mixed') {
-    return { id: 'qq-runtime-state', category: 'qq', label: '当前 QQ 运行态', status: 'fail', summary: '个人 QQ 与 Bot 同时运行', recommendation: '使用 QQ 磁贴选择一个模式，避免顶号。' };
+    return { id: 'qq-runtime-state', category: 'qq', label: '当前 QQ 运行态', status: 'fail', summary: '个人 QQ 与 Bot 同时运行', recommendation: '使用系统托盘选择一个模式，避免登录冲突。' };
   }
   if (status.mode === 'error') {
     return { id: 'qq-runtime-state', category: 'qq', label: '当前 QQ 运行态', status: 'fail', summary: status.message || '状态检测失败' };
@@ -281,35 +302,35 @@ function agendaChecks(context: ConfigurationDiagnosticContext): DiagnosticCheck[
     return [{
       id: 'agenda-config',
       category: 'agenda',
-      label: '学校课表',
+      label: '周期时间表',
       status: 'warning',
-      summary: '尚未配置学期课表',
-      recommendation: '手动日程仍可使用；如需课程提醒，请填写课表文件与第一周日期。',
+      summary: '尚未配置导入时间表',
+      recommendation: '人工日程仍可使用；需要固定周期安排时，请填写来源文件与第一周日期。',
     }];
   }
   const checks: DiagnosticCheck[] = [];
   if (!term.sourcePath) {
-    checks.push({ id: 'agenda-source', category: 'agenda', label: '课表文件', status: 'fail', summary: '未填写课表路径' });
+    checks.push({ id: 'agenda-source', category: 'agenda', label: '时间表文件', status: 'fail', summary: '未填写来源路径' });
   } else if (!fs.existsSync(term.sourcePath)) {
-    checks.push({ id: 'agenda-source', category: 'agenda', label: '课表文件', status: 'fail', summary: '文件不存在', detail: term.sourcePath });
+    checks.push({ id: 'agenda-source', category: 'agenda', label: '时间表文件', status: 'fail', summary: '文件不存在', detail: term.sourcePath });
   } else {
-    checks.push({ id: 'agenda-source', category: 'agenda', label: '课表文件', status: 'pass', summary: '文件可访问', detail: term.sourcePath });
+    checks.push({ id: 'agenda-source', category: 'agenda', label: '时间表文件', status: 'pass', summary: '文件可访问', detail: term.sourcePath });
   }
 
   const snapshot = context.agendaSnapshot;
   if (!snapshot) {
-    checks.push({ id: 'agenda-parse', category: 'agenda', label: '课表解析', status: 'skipped', summary: '未执行解析检查' });
+    checks.push({ id: 'agenda-parse', category: 'agenda', label: '时间表解析', status: 'skipped', summary: '未执行解析检查' });
   } else {
-    const parseFailure = snapshot.warnings.find((warning) => /读取课表失败|解析.+失败|ACE|OLEDB/i.test(warning));
+    const parseFailure = snapshot.warnings.find((warning) => /读取(?:课表|时间表)失败|解析.+失败|ACE|OLEDB/i.test(warning));
     const scheduleWarnings = snapshot.warnings.filter((warning) => !warning.startsWith('informationAggregation') && !warning.startsWith('qqRuntime'));
     checks.push(parseFailure
-      ? { id: 'agenda-parse', category: 'agenda', label: '课表解析', status: 'fail', summary: parseFailure, recommendation: '确认 .xls 文件可读，并检查 Microsoft Access Database Engine。' }
+      ? { id: 'agenda-parse', category: 'agenda', label: '时间表解析', status: 'fail', summary: parseFailure, recommendation: '确认 .xls 文件可读，并检查 Microsoft Access Database Engine。' }
       : {
         id: 'agenda-parse',
         category: 'agenda',
-        label: '课表解析',
+        label: '时间表解析',
         status: scheduleWarnings.length > 0 ? 'warning' : 'pass',
-        summary: snapshot.next ? `解析成功；下一项为“${snapshot.next.title}”` : '解析成功；当前没有后续课程',
+        summary: snapshot.next ? `解析成功；下一项为“${snapshot.next.title}”` : '解析成功；当前没有后续安排',
         detail: scheduleWarnings[0],
       });
   }

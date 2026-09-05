@@ -1,0 +1,70 @@
+{
+  "version": "1.0.0",
+  "verifiedAt": "2026-09-05T09:42:11.697Z",
+  "tests": {
+    "passed": 116,
+    "failed": 0
+  },
+  "native": {
+    "checks": [
+      "isolated startup / production protocol / sandbox / no global shortcut",
+      "pagination and editing reach records beyond 500",
+      "a real write failure preserves the editor and supports retry",
+      "batch completion / confirmed deletion / trash recovery",
+      "permanent deletion only through confirmed trash operation",
+      "dark / light / 200% zoom / keyboard tab navigation",
+      "separate settings window with narrow preload",
+      "resume and display metric events clamp native window into work area",
+      "clean exit persists runtime session marker",
+      "real startup restores staged data before services / hidden relaunch preserves it",
+      "second instance shows the existing profile without duplicating its window",
+      "a renderer crash reloads the panel and preserves data",
+      "simulated removal of the last visible display creates a primary-display panel",
+      "closing the panel keeps the profile resident in the tray",
+      "single-instance shutdown exits cleanly"
+    ],
+    "errors": [],
+    "completedAt": "2026-09-05T09:32:23.978Z",
+    "displayScale": 1.25
+  },
+  "packaged": {
+    "checks": [
+      "release version / isolated profile support / no personal configuration in ASAR",
+      "production Electron fuses remain hardened",
+      "real packaged renderer / production protocol / persistent create and complete",
+      "packaged single-instance shutdown is clean"
+    ],
+    "fuses": {
+      "RunAsNode": false,
+      "EnableCookieEncryption": true,
+      "EnableNodeOptionsEnvironmentVariable": false,
+      "EnableNodeCliInspectArguments": false,
+      "EnableEmbeddedAsarIntegrityValidation": true,
+      "OnlyLoadAppFromAsar": true,
+      "GrantFileProtocolExtraPrivileges": false
+    },
+    "completedAt": "2026-09-05T09:39:14.747Z"
+  },
+  "installer": {
+    "path": "release/local-stable/DesktopConsole-Setup-1.0.0-x64.exe",
+    "bytes": 111789870
+  },
+  "remoteCI": {
+    "workflow": ".github/workflows/local-stable.yml",
+    "resultsUrl": "https://github.com/tntexploding/desktop-widget-panel/actions/workflows/local-stable.yml",
+    "note": "This record contains local verification. Consult the workflow run for the corresponding commit to determine remote CI status."
+  },
+  "screenshots": [
+    "mainline-actions-light.png",
+    "mainline-actions-trash.png",
+    "mainline-actions-dark.png",
+    "mainline-actions-dark-2x.png",
+    "mainline-packaged.png"
+  ],
+  "developmentWatcher": {
+    "httpStatus": 200,
+    "generatedDirectoriesWatched": 0,
+    "generatedEvents": 0,
+    "errors": []
+  }
+}

@@ -37,6 +37,12 @@ const TILE_DIMENSIONS: Record<AssistantTileSize, { width: number; height: number
   expanded: { width: 400, height: 520 },
 };
 
+const TILE_CORNER_RADII: Record<AssistantTileSize, number> = {
+  collapsed: 14,
+  compact: 16,
+  expanded: 16,
+};
+
 function statePath(userDataPath: string): string {
   return path.join(userDataPath, 'assistant-tile-state.json');
 }
@@ -134,6 +140,33 @@ export function saveAssistantTilePreferences(
 
 export function assistantTileDimensions(size: AssistantTileSize): { width: number; height: number } {
   return { ...TILE_DIMENSIONS[size] };
+}
+
+export function assistantTileWindowShape(size: AssistantTileSize): TileRectangle[] {
+  const { width, height } = assistantTileDimensions(size);
+  const radius = Math.min(TILE_CORNER_RADII[size], Math.floor(width / 2), Math.floor(height / 2));
+  const shape: TileRectangle[] = [];
+
+  for (let y = 0; y < height; y += 1) {
+    const edgeRow = Math.min(y, height - y - 1);
+    const distanceFromCenter = radius - edgeRow - 0.5;
+    const inset = edgeRow >= radius
+      ? 0
+      : Math.max(
+          0,
+          Math.ceil(radius - Math.sqrt(radius ** 2 - distanceFromCenter ** 2) - 0.5),
+        );
+    const row = { x: inset, y, width: width - (2 * inset), height: 1 };
+    const previous = shape[shape.length - 1];
+    if (previous && previous.x === row.x && previous.width === row.width
+      && previous.y + previous.height === row.y) {
+      previous.height += 1;
+    } else {
+      shape.push(row);
+    }
+  }
+
+  return shape;
 }
 
 function clamp(value: number, minimum: number, maximum: number): number {

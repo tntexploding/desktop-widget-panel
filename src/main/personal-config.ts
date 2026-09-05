@@ -3,7 +3,8 @@ import * as path from 'path';
 import { randomUUID } from 'crypto';
 import { isValidBriefRelayToken, normalizeBriefRelayBaseUrl } from './brief-relay-endpoint';
 import { normalizeLoopbackHost } from './local-endpoint';
-import { isSafeJsonValue, jsonByteLengthWithin } from './security-policy';
+import { isSafeJsonValue, jsonByteLengthWithin, normalizeHttpUrl } from './security-policy';
+import type { QuickLaunchItemConfig } from '../shared/types';
 
 const MAX_PERSONAL_CONFIG_BYTES = 1024 * 1024;
 const PROTOTYPE_POISON_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
@@ -26,6 +27,10 @@ export interface TermScheduleConfig {
 
 export interface AgendaConfig {
   term?: TermScheduleConfig;
+}
+
+export interface QuickLaunchConfig {
+  items: QuickLaunchItemConfig[];
 }
 
 export interface AstrBotRuntimeConfig {
@@ -97,6 +102,7 @@ export interface BriefRelayAutoSyncConfig {
 }
 
 export interface PersonalConfig {
+  quickLaunch?: QuickLaunchConfig;
   agenda: AgendaConfig;
   qqRuntime?: QQRuntimeConfig;
   informationAggregation?: InformationAggregationConfig;
@@ -109,7 +115,18 @@ export interface LoadedPersonalConfig {
   warnings: string[];
 }
 
+export const DEFAULT_QUICK_LAUNCH_ITEMS: QuickLaunchItemConfig[] = [
+  { id: 'codex', label: 'Codex', type: 'codex', target: '' },
+  {
+    id: 'bilibili',
+    label: 'Bilibili',
+    type: 'url',
+    target: 'https://www.bilibili.com/',
+  },
+];
+
 const DEFAULT_CONFIG: PersonalConfig = {
+  quickLaunch: { items: DEFAULT_QUICK_LAUNCH_ITEMS.map((item) => ({ ...item })) },
   agenda: {},
 };
 
@@ -139,6 +156,12 @@ function resolvePaths(config: PersonalConfig, configDir: string): PersonalConfig
   const term = config.agenda.term;
   if (term) term.sourcePath = resolveConfiguredPath(term.sourcePath, configDir);
 
+  for (const item of config.quickLaunch?.items || []) {
+    if ((item.type === 'codex' || item.type === 'application') && item.target) {
+      item.target = resolveConfiguredPath(item.target, configDir);
+    }
+  }
+
   const runtime = config.qqRuntime;
   if (runtime) {
     runtime.astrBot.executable = resolveConfiguredPath(runtime.astrBot.executable, configDir);
@@ -167,6 +190,44 @@ function isValidDateOnly(value: string): boolean {
 
 export function validatePersonalConfig(config: PersonalConfig): string[] {
   const warnings: string[] = [];
+  const quickLaunchItems = config.quickLaunch?.items || [];
+  if (quickLaunchItems.length > 20) {
+    warnings.push('quickLaunch.items 最多允许 20 项');
+  }
+  const quickLaunchIds = new Set<string>();
+  quickLaunchItems.forEach((item, index) => {
+    const field = `quickLaunch.items[${index}]`;
+    if (!item || typeof item !== 'object') {
+      warnings.push(`${field} 格式无效`);
+      return;
+    }
+    if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(item.id || '')) {
+      warnings.push(`${field}.id 格式无效`);
+    } else if (quickLaunchIds.has(item.id)) {
+      warnings.push(`quickLaunch.items 中标识重复：${item.id}`);
+    }
+    quickLaunchIds.add(item.id);
+    if (!item.label?.trim()) warnings.push(`${field}.label 不能为空`);
+    if (!['codex', 'application', 'url'].includes(item.type)) {
+      warnings.push(`${field}.type 不受支持`);
+      return;
+    }
+    if (item.type === 'url') {
+      if (!normalizeHttpUrl(item.target, { httpsOnlyForRemote: true })) {
+        warnings.push(`${field}.target 必须是 HTTPS 地址或本机 HTTP 地址`);
+      }
+      return;
+    }
+    if (item.type === 'application' && !item.target) {
+      warnings.push(`${field}.target 不能为空`);
+      return;
+    }
+    if (item.target && (!path.isAbsolute(item.target)
+      || !['.exe', '.lnk'].includes(path.extname(item.target).toLowerCase()))) {
+      warnings.push(`${field}.target 必须是 exe 或 lnk 的绝对路径`);
+    }
+  });
+
   const term = config.agenda.term;
   if (term) {
     if (!isValidDateOnly(term.weekOneMonday)) {

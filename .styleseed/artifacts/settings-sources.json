@@ -1,0 +1,78 @@
+{
+  "schemaVersion": 1,
+  "id": "settings-sources",
+  "target": {
+    "kind": "route",
+    "locator": "/settings"
+  },
+  "selection": {
+    "grammar": "consumer-service",
+    "adapter": "product-ui",
+    "domain": "ai-assistant",
+    "page": "settings",
+    "recipe": "calm-consumer",
+    "palette": "quiet-mineral",
+    "profile": "minimal-mono",
+    "fallback": "consumer-service"
+  },
+  "decisions": {
+    "primaryDecision": "Configure schedules, reminders, information sources, and connections without editing local files.",
+    "primaryAction": "Save a validated settings section and immediately apply it to the resident assistant.",
+    "signatureMove": "A quiet source rail exposes readiness and validation locally while the editing surface stays neutral."
+  },
+  "implementation": {
+    "sourceRoots": [
+      "src/renderer/settings",
+      "src/renderer/main.tsx"
+    ],
+    "tokenFiles": [
+      "src/renderer/assistant-tile/theme.css"
+    ]
+  },
+  "validation": {
+    "scoreFloor": 85,
+    "requiredRenders": [
+      {
+        "id": "settings-overview",
+        "state": "loaded",
+        "viewport": {
+          "width": 1040,
+          "height": 760
+        }
+      },
+      {
+        "id": "settings-schedule",
+        "state": "success",
+        "viewport": {
+          "width": 1040,
+          "height": 760
+        }
+      },
+      {
+        "id": "settings-information-dark",
+        "state": "loaded",
+        "viewport": {
+          "width": 1040,
+          "height": 760
+        }
+      },
+      {
+        "id": "settings-validation",
+        "state": "error",
+        "viewport": {
+          "width": 760,
+          "height": 720
+        }
+      }
+    ],
+    "temporal": {
+      "required": true,
+      "scenarios": [
+        "save-valid-section",
+        "reject-invalid-section",
+        "test-connection-without-enabling-source"
+      ]
+    },
+    "humanAcceptance": false
+  }
+}

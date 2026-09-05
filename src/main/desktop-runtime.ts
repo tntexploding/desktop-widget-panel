@@ -13,6 +13,7 @@ const MAX_BACKUP_FILE_BYTES = 32 * 1024 * 1024;
 const MAX_BACKUP_TOTAL_BYTES = 128 * 1024 * 1024;
 const MAX_BACKUP_FILES = 4096;
 const MAX_BACKUPS = 7;
+export const DESKTOP_BACKUP_ROOTS = ['panel-data', 'personal-config.json', 'runtime-settings.json', 'assistant-tile-state.json'] as const;
 const BACKUP_NAME_PATTERN = /^desktop-console-\d{8}T\d{9}Z(?:-\d+)?$/;
 
 export const CURRENT_ONBOARDING_VERSION = 1;
@@ -311,18 +312,20 @@ export function createDesktopBackup(
         { source: path.join(userDataPath, 'panel-data'), destination: 'panel-data' },
         { source: path.join(userDataPath, 'personal-config.json'), destination: 'personal-config.json' },
         { source: settingsPath(userDataPath), destination: 'runtime-settings.json' },
+        { source: path.join(userDataPath, 'assistant-tile-state.json'), destination: 'assistant-tile-state.json' },
       ];
       for (const item of sources) {
         if (fs.existsSync(item.source)) copyBackupTree(item.source, path.join(temporaryPath, item.destination), state);
       }
       const manifest = {
-        schemaVersion: 1,
+        schemaVersion: 2,
+        restoreRoots: [...DESKTOP_BACKUP_ROOTS],
         appVersion: appVersion.slice(0, 64),
         createdAt,
         fileCount: state.fileCount,
         totalBytes: state.totalBytes,
         warnings: state.warnings,
-        contents: ['panel-data', 'personal-config.json (仅当配置保存在应用数据目录时)', 'runtime-settings.json'],
+        contents: ['panel-data', 'personal-config.json (仅当配置保存在应用数据目录时)', 'runtime-settings.json', 'assistant-tile-state.json'],
         privacy: '备份仅保存在本机，可能包含私人日程、群号和磁贴内保存的访问凭据。',
       };
       writeJsonAtomic(path.join(temporaryPath, 'manifest.json'), manifest, MAX_SETTINGS_BYTES);

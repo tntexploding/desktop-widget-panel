@@ -1,8 +1,6 @@
 import React from 'react';
 import type { AssistantAction } from '../../shared/types';
 
-const PRIORITY_LABELS = { high: '高优先', medium: '中优先', low: '低优先' } as const;
-
 function sourceLabel(action: AssistantAction): string {
   if (action.sourceLabel) return action.sourceLabel;
   if (action.source === 'aggregation') return '群聊聚合';
@@ -46,7 +44,9 @@ function AssistantActionItem({ action, busy, focused, onComplete, onRestore, onP
     >
       <div className="assistant-action-item-copy">
         <header>
-          <span className="assistant-action-priority">{PRIORITY_LABELS[action.priority]}</span>
+          <span className="assistant-action-priority">
+            优先级 {action.priorityScore.toLocaleString('zh-CN', { maximumFractionDigits: 3 })}
+          </span>
           <h3>{action.title}</h3>
         </header>
         {action.notes && <p>{action.notes}</p>}

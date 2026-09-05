@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AGENDA_OVERVIEW_ITEM_LIMIT } from '../shared/types';
+import { ASSISTANT_ACTION_SNAPSHOT_LIMIT } from '../shared/types';
 import type {
   AggregatedTopic,
   AggregationFeedback,
@@ -8,14 +8,19 @@ import type {
   AgendaSnapshot,
   AssistantActionMutationResult,
   AssistantActionSnapshot,
+  AssistantActionQuery,
+  AssistantActionPage,
+  AssistantBriefRelayStatus,
   AssistantCenterOpenRequest,
   AssistantControlSnapshot,
   AssistantThemeMode,
   AssistantTileSize,
   AssistantTileSnapshot,
   CreateAssistantActionRequest,
+  QuickLaunchSnapshot,
   UpdateAgendaItemRequest,
   UpdateAssistantActionRequest,
+  UpdateAssistantFocusRequest,
 } from '../shared/types';
 import ScheduleTile from './assistant-tile/ScheduleTile';
 import {
@@ -29,7 +34,15 @@ import './assistant-tile/theme.css';
 import './assistant-tile/AssistantTile.css';
 import './App.css';
 
-export type ExpandedPanel = 'schedule' | 'actions' | 'monitoring';
+export type ExpandedPanel = 'schedule' | 'focus' | 'actions' | 'monitoring';
+
+export interface TransientNotice {
+  id: number;
+  source: 'qq' | 'cloud' | 'timer';
+  title: string;
+  status: string;
+  occurredAt: string;
+}
 
 interface FeedbackNotice {
   id: number;
@@ -68,7 +81,7 @@ function previewAttention(): TileAttentionState | null {
 
 function previewPanel(): ExpandedPanel {
   const value = previewValue('panel');
-  return value === 'actions' || value === 'monitoring' ? value : 'schedule';
+  return value === 'focus' || value === 'actions' || value === 'monitoring' ? value : 'schedule';
 }
 
 function applyTheme(theme: AssistantThemeMode): void {
@@ -81,17 +94,17 @@ function errorMessage(error: unknown, fallback: string): string {
   return error instanceof Error && error.message ? error.message : fallback;
 }
 
-function buildPreviewActions(): AssistantActionSnapshot {
-  return {
-    schemaVersion: 1,
-    generatedAt: PREVIEW_NOW.toISOString(),
-    actions: [
+function buildPreviewActions(empty = false): AssistantActionSnapshot {
+  const actions: AssistantActionSnapshot['actions'] = empty
+    ? []
+    : [
       {
         id: 'preview-action-1',
         title: '整理待处理资料',
         notes: '补充相关结果',
         status: 'open',
         priority: 'high',
+        priorityScore: 82.5,
         source: 'manual',
         dueAt: '2026-09-01T12:00:00+08:00',
         createdAt: PREVIEW_NOW.toISOString(),
@@ -102,12 +115,56 @@ function buildPreviewActions(): AssistantActionSnapshot {
         title: '确认后续安排',
         status: 'open',
         priority: 'medium',
+        priorityScore: 61.2,
         source: 'manual',
         createdAt: PREVIEW_NOW.toISOString(),
         updatedAt: PREVIEW_NOW.toISOString(),
       },
-    ],
-    counts: { open: 2, unscheduled: 1, scheduled: 1, overdue: 0, done: 0, dismissed: 0 },
+      {
+        id: 'preview-action-3',
+        title: '检查设备同步状态',
+        notes: '确认各端信息一致',
+        status: 'open',
+        priority: 'medium',
+        priorityScore: 48.75,
+        source: 'manual',
+        dueAt: '2026-09-01T18:30:00+08:00',
+        createdAt: PREVIEW_NOW.toISOString(),
+        updatedAt: PREVIEW_NOW.toISOString(),
+      },
+      {
+        id: 'preview-action-4',
+        title: '归档稍后阅读内容',
+        status: 'open',
+        priority: 'medium',
+        priorityScore: 34.4,
+        source: 'manual',
+        createdAt: PREVIEW_NOW.toISOString(),
+        updatedAt: PREVIEW_NOW.toISOString(),
+      },
+    ];
+  return {
+    schemaVersion: 2,
+    generatedAt: PREVIEW_NOW.toISOString(),
+    actions,
+    focus: {
+      limit: 3,
+      activeActionId: empty || previewValue('active') === '0' ? undefined : 'preview-action-1',
+      currentActionIds: empty
+        ? []
+        : ['preview-action-1', 'preview-action-2', 'preview-action-3'],
+      queuedActionIds: empty ? [] : ['preview-action-4'],
+    },
+    counts: {
+      open: actions.length,
+      unscheduled: empty ? 0 : 2,
+      scheduled: empty ? 0 : 2,
+      overdue: 0,
+      done: 0,
+      dismissed: 0,
+      focused: empty ? 0 : 3,
+      queued: empty ? 0 : 1,
+    },
   };
 }
 
@@ -155,9 +212,20 @@ function buildPreviewAggregation(): AggregationSnapshot {
   };
 }
 
+function buildPreviewQuickLaunch(): QuickLaunchSnapshot {
+  return {
+    generatedAt: PREVIEW_NOW.toISOString(),
+    items: [
+      { id: 'codex', label: 'Codex', type: 'codex', available: true, detail: '已就绪' },
+      { id: 'bilibili', label: 'Bilibili', type: 'url', available: true, detail: 'bilibili.com' },
+    ],
+  };
+}
+
 function App() {
   const isPreview = previewValue('preview') === '1';
   const forcedAttention = previewAttention();
+  const focusPreviewState = previewValue('focusState');
   const [tile, setTile] = useState<AssistantTileSnapshot>(() => ({
     ...DEFAULT_TILE_SNAPSHOT,
     size: previewSize() || 'compact',
@@ -170,24 +238,53 @@ function App() {
     isPreview ? buildPreviewAssistantControl(forcedAttention || 'aware') : null,
   );
   const [actions, setActions] = useState<AssistantActionSnapshot | null>(() =>
-    isPreview ? buildPreviewActions() : null,
+    isPreview && focusPreviewState !== 'loading' && focusPreviewState !== 'error'
+      ? buildPreviewActions(focusPreviewState === 'empty')
+      : null,
   );
   const [aggregation, setAggregation] = useState<AggregationSnapshot | null>(() =>
     isPreview ? buildPreviewAggregation() : null,
   );
-  const [actionsError, setActionsError] = useState('');
+  const [quickLaunch, setQuickLaunch] = useState<QuickLaunchSnapshot | null>(() =>
+    isPreview ? buildPreviewQuickLaunch() : null,
+  );
+  const [actionsError, setActionsError] = useState(
+    isPreview && focusPreviewState === 'error' ? '暂时无法读取任务，请稍后重试。' : '',
+  );
   const [aggregationError, setAggregationError] = useState('');
   const [panel, setPanel] = useState<ExpandedPanel>(() => previewPanel());
   const [loading, setLoading] = useState(!isPreview);
   const [error, setError] = useState('');
   const [feedback, setFeedback] = useState<FeedbackNotice | null>(null);
   const [feedbackExiting, setFeedbackExiting] = useState(false);
+  const [transientNotice, setTransientNotice] = useState<TransientNotice | null>(() => {
+    const source = previewValue('notice');
+    if (!isPreview || (source !== 'qq' && source !== 'cloud' && source !== 'timer')) return null;
+    return {
+      id: 1,
+      source,
+      title: source === 'qq' ? '信息来源已更新' : source === 'cloud' ? '云端同步' : '定时提醒',
+      status: source === 'qq' ? '已汇总 6 条新消息' : source === 'cloud' ? '同步已完成' : '有一项安排即将开始',
+      occurredAt: PREVIEW_NOW.toISOString(),
+    };
+  });
+  const [transientNoticeExiting, setTransientNoticeExiting] = useState(false);
   const [now, setNow] = useState(() => (isPreview ? new Date(PREVIEW_NOW) : new Date()));
   const feedbackSequence = useRef(0);
+  const transientNoticeSequence = useRef(1);
+  const aggregationNoticeKey = useRef('');
+  const dueReminderIds = useRef<Set<string>>(new Set());
+  const dueReminderStateReady = useRef(false);
+  const relayStatus = useRef<AssistantBriefRelayStatus | null>(null);
 
   const showFeedback = useCallback((text: string) => {
     feedbackSequence.current += 1;
     setFeedback({ id: feedbackSequence.current, text });
+  }, []);
+
+  const showTransientNotice = useCallback((notice: Omit<TransientNotice, 'id'>) => {
+    transientNoticeSequence.current += 1;
+    setTransientNotice({ ...notice, id: transientNoticeSequence.current });
   }, []);
 
   useEffect(() => {
@@ -206,6 +303,31 @@ function App() {
     };
   }, [feedback]);
 
+  useEffect(() => {
+    if (!transientNotice) {
+      setTransientNoticeExiting(false);
+      return undefined;
+    }
+    setTransientNoticeExiting(false);
+    const fadeTimer = window.setTimeout(() => setTransientNoticeExiting(true), 7_500);
+    const removeTimer = window.setTimeout(() => {
+      setTransientNotice((current) => current?.id === transientNotice.id ? null : current);
+    }, 8_000);
+    return () => {
+      window.clearTimeout(fadeTimer);
+      window.clearTimeout(removeTimer);
+    };
+  }, [transientNotice]);
+
+  const dismissTransientNotice = useCallback(() => {
+    if (!transientNotice) return;
+    const noticeId = transientNotice.id;
+    setTransientNoticeExiting(true);
+    window.setTimeout(() => {
+      setTransientNotice((current) => current?.id === noticeId ? null : current);
+    }, 160);
+  }, [transientNotice]);
+
   const refresh = useCallback(async () => {
     if (isPreview) return;
     const api = window.electronAPI;
@@ -215,13 +337,23 @@ function App() {
       return;
     }
     try {
-      const [tileResult, agendaResult, assistantResult, actionsResult, aggregationResult] =
+      const [
+        tileResult,
+        agendaResult,
+        assistantResult,
+        actionsResult,
+        aggregationResult,
+        quickLaunchResult,
+        relayResult,
+      ] =
         await Promise.allSettled([
           api.getAssistantTileSnapshot(),
-          api.getAgendaSnapshot({ upcomingCount: AGENDA_OVERVIEW_ITEM_LIMIT }),
+          api.getAgendaSnapshot({ upcomingCount: 8 }),
           api.getAssistantControlSnapshot(),
-          api.getAssistantActionSnapshot({ includeCompleted: true, limit: 100 }),
+          api.getAssistantActionSnapshot({ includeCompleted: true, limit: ASSISTANT_ACTION_SNAPSHOT_LIMIT }),
           api.getAggregationSnapshot(AGGREGATION_OPTIONS),
+          api.getQuickLaunchSnapshot(),
+          api.getAssistantBriefRelayStatus(),
         ]);
 
       if (tileResult.status === 'fulfilled') setTile(tileResult.value);
@@ -231,7 +363,15 @@ function App() {
       } else {
         setError(errorMessage(agendaResult.reason, '日程读取失败'));
       }
-      if (assistantResult.status === 'fulfilled') setAssistant(assistantResult.value);
+      if (assistantResult.status === 'fulfilled') {
+        setAssistant(assistantResult.value);
+        dueReminderIds.current = new Set(
+          assistantResult.value.reminders.pending
+            .filter((item) => item.status === 'due')
+            .map((item) => item.id),
+        );
+        dueReminderStateReady.current = true;
+      }
       if (actionsResult.status === 'fulfilled') {
         setActions(actionsResult.value);
         setActionsError('');
@@ -240,10 +380,13 @@ function App() {
       }
       if (aggregationResult.status === 'fulfilled') {
         setAggregation(aggregationResult.value);
+        aggregationNoticeKey.current = `${aggregationResult.value.stats.lastSyncAt || ''}:${aggregationResult.value.stats.newMessagesInLastSync}`;
         setAggregationError('');
       } else {
         setAggregationError(errorMessage(aggregationResult.reason, '信息监控读取失败'));
       }
+      if (quickLaunchResult.status === 'fulfilled') setQuickLaunch(quickLaunchResult.value);
+      if (relayResult.status === 'fulfilled') relayStatus.current = relayResult.value;
     } catch (loadError: unknown) {
       setError(errorMessage(loadError, '桌面信息读取失败'));
     } finally {
@@ -286,8 +429,22 @@ function App() {
     const unsubscribeTile = api?.onAssistantTileSnapshot?.(setTile);
     const unsubscribeAssistant = api?.onAssistantControlSnapshot?.((snapshot) => {
       setAssistant(snapshot);
+      const nextDueItems = snapshot.reminders.pending.filter((item) => item.status === 'due');
+      const newlyDue = dueReminderStateReady.current
+        ? nextDueItems.find((item) => !dueReminderIds.current.has(item.id))
+        : undefined;
+      dueReminderIds.current = new Set(nextDueItems.map((item) => item.id));
+      dueReminderStateReady.current = true;
+      if (newlyDue) {
+        showTransientNotice({
+          source: 'timer',
+          title: newlyDue.title,
+          status: newlyDue.detail || '需要处理',
+          occurredAt: newlyDue.dueAt,
+        });
+      }
       void api
-        .getAgendaSnapshot({ upcomingCount: AGENDA_OVERVIEW_ITEM_LIMIT })
+        .getAgendaSnapshot({ upcomingCount: 8 })
         .then(setAgenda)
         .catch(() => undefined);
     });
@@ -298,7 +455,45 @@ function App() {
     const unsubscribeAggregation = api?.onAggregationSnapshot?.((snapshot) => {
       setAggregation(snapshot);
       setAggregationError('');
+      const nextKey = `${snapshot.stats.lastSyncAt || ''}:${snapshot.stats.newMessagesInLastSync}`;
+      if (
+        aggregationNoticeKey.current
+        && aggregationNoticeKey.current !== nextKey
+        && snapshot.stats.newMessagesInLastSync > 0
+      ) {
+        showTransientNotice({
+          source: 'qq',
+          title: '信息来源已更新',
+          status: `已汇总 ${snapshot.stats.newMessagesInLastSync} 条新消息`,
+          occurredAt: snapshot.stats.lastSyncAt || snapshot.generatedAt,
+        });
+      }
+      aggregationNoticeKey.current = nextKey;
     });
+    const unsubscribeRelay = api?.onAssistantBriefRelayStatus?.((status) => {
+      const previous = relayStatus.current;
+      relayStatus.current = status;
+      if (!previous) return;
+      if (status.lastSuccessAt && status.lastSuccessAt !== previous.lastSuccessAt) {
+        showTransientNotice({
+          source: 'cloud',
+          title: '云端同步',
+          status: '同步已完成',
+          occurredAt: status.lastSuccessAt,
+        });
+      } else if (
+        status.error
+        && (status.lastAttemptAt !== previous.lastAttemptAt || status.error !== previous.error)
+      ) {
+        showTransientNotice({
+          source: 'cloud',
+          title: '云端同步',
+          status: '同步失败，可稍后重试',
+          occurredAt: status.lastAttemptAt || new Date().toISOString(),
+        });
+      }
+    });
+    const unsubscribeQuickLaunch = api?.onQuickLaunchSnapshot?.(setQuickLaunch);
     const unsubscribeOpenAssistant = api?.onOpenAssistantCenter?.(
       (request: AssistantCenterOpenRequest) => {
         setPanel(request?.focus === 'capture' ? 'actions' : 'schedule');
@@ -315,9 +510,11 @@ function App() {
       unsubscribeAssistant?.();
       unsubscribeActions?.();
       unsubscribeAggregation?.();
+      unsubscribeRelay?.();
+      unsubscribeQuickLaunch?.();
       unsubscribeOpenAssistant?.();
     };
-  }, [isPreview, showFeedback]);
+  }, [isPreview, showFeedback, showTransientNotice]);
 
   useEffect(() => {
     const reportError = (event: ErrorEvent) => {
@@ -444,7 +641,7 @@ function App() {
 
   const mutateAction = useCallback(
     async (
-      operation: () => Promise<AssistantActionMutationResult>,
+      operation: () => Promise<Pick<AssistantActionMutationResult, 'snapshot'>>,
       successText: string,
     ): Promise<boolean> => {
       if (!window.electronAPI) {
@@ -458,7 +655,54 @@ function App() {
         showFeedback(successText);
         return true;
       } catch (mutationError: unknown) {
-        showFeedback(errorMessage(mutationError, '无法更新事项'));
+        const message = errorMessage(mutationError, '无法更新事项');
+        setActionsError(message);
+        showFeedback(message);
+        return false;
+      }
+    },
+    [isPreview, showFeedback],
+  );
+
+  const queryActions = useCallback(async (request: AssistantActionQuery): Promise<AssistantActionPage> => {
+    if (window.electronAPI) {
+      const result = await window.electronAPI.queryAssistantActions(request);
+      setActionsError('');
+      return result;
+    }
+    if (!isPreview) throw new Error('桌面服务尚未连接');
+    const needle = (request.query || '').trim().toLocaleLowerCase();
+    const filtered = (actions?.actions || []).filter(action => action.status === (request.status || 'open'))
+      .filter(action => !needle || [action.title, action.notes, action.sourceLabel].join('\n').toLocaleLowerCase().includes(needle))
+      .filter(action => !request.due || request.due === 'all'
+        || (request.due === 'scheduled' && Boolean(action.dueAt))
+        || (request.due === 'unscheduled' && !action.dueAt)
+        || (request.due === 'overdue' && action.status === 'open' && Boolean(action.dueAt) && Date.parse(action.dueAt!) < PREVIEW_NOW.getTime()));
+    const limit = request.limit || 20;
+    const offset = Math.min(request.offset || 0, Math.max(0, (Math.ceil(filtered.length / limit) - 1) * limit));
+    return { actions: filtered.slice(offset, offset + limit), total: filtered.length, offset, limit };
+  }, [actions, isPreview]);
+
+  const mutateFocus = useCallback(
+    async (request: UpdateAssistantFocusRequest): Promise<boolean> => {
+      if (!window.electronAPI) {
+        showFeedback(isPreview ? '预览中不会保存当前关注' : '桌面服务尚未连接');
+        return isPreview;
+      }
+      try {
+        const snapshot = await window.electronAPI.updateAssistantFocus(request);
+        setActions(snapshot);
+        setActionsError('');
+        showFeedback(
+          request.limit !== undefined
+            ? '当前关注数量已更新'
+            : request.activeActionId
+              ? '已标记为正在进行'
+              : '已取消正在进行标记',
+        );
+        return true;
+      } catch (mutationError: unknown) {
+        showFeedback(errorMessage(mutationError, '无法更新当前关注'));
         return false;
       }
     },
@@ -469,9 +713,18 @@ function App() {
     () => forcedAttention || deriveScheduleAttention({ agenda, assistant, error, loading, now }),
     [agenda, assistant, error, forcedAttention, loading, now],
   );
+  const activeActionId = actions?.focus.activeActionId;
+  const activeActionExists = Boolean(
+    activeActionId && actions?.actions.some((action) => action.id === activeActionId),
+  );
 
   return (
     <main className="assistant-app">
+      <div aria-atomic="true" aria-live="polite" className="visually-hidden" role="status">
+        {!activeActionExists && panel !== 'focus' && transientNotice
+          ? `${transientNotice.title}：${transientNotice.status}`
+          : ''}
+      </div>
       <ScheduleTile
         actions={actions}
         actionsError={actionsError}
@@ -486,8 +739,11 @@ function App() {
         loading={loading}
         now={now}
         panel={panel}
+        quickLaunch={quickLaunch}
         size={tile.size}
         theme={tile.theme}
+        transientNotice={transientNotice}
+        transientNoticeExiting={transientNoticeExiting}
         onAggregationFeedback={async (
           topicId: string,
           topicFeedback: Exclude<AggregationFeedback, null> | 'clear',
@@ -513,6 +769,8 @@ function App() {
         onChangeSize={(size) => void changeSize(size)}
         onChangeTheme={(theme) => void changeTheme(theme)}
         onClearFeedback={() => setFeedback(null)}
+        onQueryActions={queryActions}
+        onBatchActions={(request) => mutateAction(() => window.electronAPI!.batchUpdateAssistantActions(request), request.operation === 'purge' ? '所选事项已永久删除' : '所选事项已更新')}
         onCreateAction={(request: CreateAssistantActionRequest) =>
           mutateAction(() => window.electronAPI!.createAssistantAction(request), '事项已记下')
         }
@@ -528,6 +786,7 @@ function App() {
                     : topic.interestLevel === 'medium'
                       ? 'medium'
                       : 'low',
+                priorityScore: topic.interestScore,
                 source: 'aggregation',
                 sourceId: topic.id,
                 sourceLabel: topic.sources.map((source) => source.groupName).join('、'),
@@ -539,18 +798,28 @@ function App() {
           if (window.electronAPI)
             void mutateAssistant(() => window.electronAPI!.dismissAssistantReminder(reminderId));
         }}
+        onDismissTransientNotice={dismissTransientNotice}
         onHideAgendaItem={(itemId) =>
           mutateAgenda(
             () => window.electronAPI!.setAgendaItemHidden(itemId, true),
-            '事项已删除；可在日程底部恢复',
+            '事项已删除；可在日程管理中恢复',
           )
         }
-        onQuickAction={(action) => {
+        onQuickLaunch={(itemId) => {
           if (!window.electronAPI) return;
           void window.electronAPI
-            .executeAssistantQuickAction(action)
+            .executeQuickLaunchItem(itemId)
             .then((result) => showFeedback(result.success ? '已打开' : result.error || '无法执行'))
             .catch((quickError: unknown) => showFeedback(errorMessage(quickError, '无法执行')));
+        }}
+        onOpenSettings={(section) => {
+          if (!window.electronAPI) {
+            showFeedback(isPreview ? '预览中不会打开设置窗口' : '桌面服务尚未连接');
+            return;
+          }
+          void window.electronAPI.openSettingsSection(section).then((result) => {
+            if (!result.success) showFeedback(result.error || '无法打开设置');
+          });
         }}
         onRefreshAggregation={async () => {
           if (!window.electronAPI) return isPreview;
@@ -570,13 +839,10 @@ function App() {
             '已恢复本次条目的原始内容',
           )
         }
-        onRestoreAgendaItem={(itemId) =>
-          mutateAgenda(() => window.electronAPI!.setAgendaItemHidden(itemId, false), '事项已恢复')
-        }
         onSnoozeReminder={(reminderId) => {
           if (window.electronAPI)
             void mutateAssistant(() =>
-              window.electronAPI!.snoozeAssistantReminder({ reminderId, minutes: 10 }),
+              window.electronAPI!.snoozeAssistantReminder({ reminderId }),
             );
         }}
         onToggleReminders={(enabled) => {
@@ -603,6 +869,7 @@ function App() {
                   : '事项已更新',
           )
         }
+        onUpdateFocus={mutateFocus}
         onUpdateAgendaItem={(request: UpdateAgendaItemRequest) =>
           mutateAgenda(
             () => window.electronAPI!.updateAgendaItem(request),

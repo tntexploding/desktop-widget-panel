@@ -1,5 +1,5 @@
 import React, { FormEvent, useState } from 'react';
-import type { AssistantActionPriority, CreateAssistantActionRequest } from '../../shared/types';
+import type { CreateAssistantActionRequest } from '../../shared/types';
 
 function targetFromInput(value: string): CreateAssistantActionRequest['target'] {
   const target = value.trim();
@@ -12,7 +12,7 @@ function AssistantActionComposer({ busy, onCreate }: {
   onCreate: (request: CreateAssistantActionRequest) => Promise<boolean>;
 }) {
   const [title, setTitle] = useState('');
-  const [priority, setPriority] = useState<AssistantActionPriority>('medium');
+  const [priorityScore, setPriorityScore] = useState('50');
   const [dueAt, setDueAt] = useState('');
   const [target, setTarget] = useState('');
   const [expanded, setExpanded] = useState(false);
@@ -22,7 +22,7 @@ function AssistantActionComposer({ busy, onCreate }: {
     if (!title.trim()) return;
     const created = await onCreate({
       title,
-      priority,
+      priorityScore: Number(priorityScore),
       dueAt: dueAt || undefined,
       target: targetFromInput(target),
       source: 'manual',
@@ -44,7 +44,7 @@ function AssistantActionComposer({ busy, onCreate }: {
             value={title}
             maxLength={240}
             required
-            placeholder="例如：整理本周操作系统笔记"
+            placeholder="例如：整理本周资料"
             onChange={(event) => setTitle(event.target.value)}
           />
         </label>
@@ -63,12 +63,18 @@ function AssistantActionComposer({ busy, onCreate }: {
       {expanded && (
         <div className="assistant-action-options">
           <label>
-            <span>优先级</span>
-            <select value={priority} onChange={(event) => setPriority(event.target.value as AssistantActionPriority)}>
-              <option value="high">高</option>
-              <option value="medium">中</option>
-              <option value="low">低</option>
-            </select>
+            <span>综合优先级</span>
+            <input
+              aria-label="综合优先级，0 到 100，数值越大越靠前"
+              inputMode="decimal"
+              max="100"
+              min="0"
+              onChange={(event) => setPriorityScore(event.target.value)}
+              required
+              step="0.001"
+              type="number"
+              value={priorityScore}
+            />
           </label>
           <label>
             <span>计划时间</span>

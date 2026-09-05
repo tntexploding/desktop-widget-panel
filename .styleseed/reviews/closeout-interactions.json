@@ -1,0 +1,21 @@
+{
+  "checks": [
+    "Deletion is explicitly named and requires a separate confirmation.",
+    "ArrowRight moves both keyboard focus and selected view to Actions.",
+    "Compact Current Focus with no active marker displays the date and time.",
+    "Empty Current Focus and dark theme render within the native tile width.",
+    "Reminder label follows the 25-minute setting; IPC delegates duration to the main service.",
+    "Add Schedule dialog receives focus; Escape closes it and restores the invoking button.",
+    "Settings remains free of page-level horizontal overflow at 768, 1040 and 1440 pixels."
+  ],
+  "issues": [],
+  "requests": [
+    {
+      "reminderId": "preview-reminder"
+    },
+    {
+      "reminderId": "preview-reminder"
+    }
+  ],
+  "dialogText": "- dialog \"添加日程\":\n  - banner:\n    - paragraph: 人工日程\n    - heading \"添加日程\" [level=2]\n    - button \"取消\"\n  - text: 标题\n  - textbox \"标题\"\n  - text: 开始\n  - textbox \"开始\": 2026-09-05T16:15\n  - text: 结束\n  - textbox \"结束\": 2026-09-05T17:15\n  - text: 重复方式\n  - combobox \"重复方式\":\n    - option \"不重复\" [selected]\n    - option \"每天\"\n    - option \"每周\"\n    - option \"每月\"\n    - option \"每年\"\n  - text: 统一说明\n  - textbox \"统一说明 周期日程的每次发生都会共享这段说明\"\n  - text: 周期日程的每次发生都会共享这段说明\n  - contentinfo:\n    - button \"保存日程\""
+}

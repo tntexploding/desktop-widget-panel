@@ -8,7 +8,6 @@ import type {
   AggregationSnapshot,
   AggregationSnapshotOptions,
   AggregationState,
-  QQRuntimeStatus,
 } from '../shared/types';
 import type { InformationAggregationConfig, InformationAggregationGroupConfig } from './personal-config';
 import {
@@ -19,11 +18,9 @@ import {
 import type {
   AggregationFeedbackState,
   NormalizedGroupMessage,
-  QQMessageLike,
 } from './aggregation-engine';
+import type { RecentGroupMessageReader } from './information-source';
 import { truncateText } from './security-policy';
-
-export type AggregationGroupFetcher = (groupId: number, count: number) => Promise<QQMessageLike[]>;
 
 interface PersistedAggregationState {
   version: 1;
@@ -111,7 +108,7 @@ export class InformationAggregationService extends EventEmitter {
   private groupStates = new Map<string, AggregationGroupStatus>();
   private state: AggregationState = 'unconfigured';
   private stateMessage = '';
-  private runtimeStatus?: QQRuntimeStatus;
+  private sourceReady = false;
   private lastSyncAt?: string;
   private newMessagesInLastSync = 0;
   private timer?: NodeJS.Timeout;
@@ -121,7 +118,7 @@ export class InformationAggregationService extends EventEmitter {
   constructor(
     private readonly config: InformationAggregationConfig | undefined,
     userDataPath: string,
-    private readonly fetchGroupMessages: AggregationGroupFetcher,
+    private readonly fetchGroupMessages: RecentGroupMessageReader,
     private readonly configWarnings: string[] = [],
   ) {
     super();
@@ -235,7 +232,7 @@ export class InformationAggregationService extends EventEmitter {
       this.stateMessage = warning || '请先在个人配置中填写需要关注的信息来源';
       return;
     }
-    if (this.runtimeStatus?.mode !== 'bot' || !this.runtimeStatus.components.napCat.apiHealthy) {
+    if (!this.sourceReady) {
       this.state = 'waiting_for_bot';
       this.stateMessage = '启动数据源后将自动同步关注内容';
       return;
@@ -301,20 +298,19 @@ export class InformationAggregationService extends EventEmitter {
     this.emit('snapshot', this.getSnapshot({ limit: 30, includeIgnored: true }));
   }
 
-  setRuntimeStatus(status: QQRuntimeStatus): void {
-    const wasReady = this.runtimeStatus?.mode === 'bot' && this.runtimeStatus.components.napCat.apiHealthy;
-    const isReady = status.mode === 'bot' && status.components.napCat.apiHealthy;
-    this.runtimeStatus = status;
+  setSourceReady(ready: boolean): void {
+    const wasReady = this.sourceReady;
+    this.sourceReady = ready;
     this.updateAvailabilityState();
     this.emitSnapshot();
-    if (!wasReady && isReady && this.activeGroups().length > 0) void this.syncNow();
+    if (!wasReady && ready && this.activeGroups().length > 0) void this.syncNow();
   }
 
   start(): void {
     if (this.timer || !this.config?.enabled) return;
     const interval = clamp(this.config.pollIntervalMs ?? 30000, 15000, 10 * 60 * 1000);
     this.timer = setInterval(() => {
-      if (this.runtimeStatus?.mode === 'bot' && this.runtimeStatus.components.napCat.apiHealthy) {
+      if (this.sourceReady) {
         void this.syncNow();
       }
     }, interval);
@@ -388,6 +384,8 @@ export class InformationAggregationService extends EventEmitter {
     }
 
     const now = new Date();
+    // V1 compatibility: completion time of the last attempt, including failure.
+    // A successful-read timestamp requires a separate field in a future contract.
     this.lastSyncAt = now.toISOString();
     this.pruneMessages(now);
     this.rebuildTopics(now);

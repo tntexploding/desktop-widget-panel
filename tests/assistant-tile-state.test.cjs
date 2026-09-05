@@ -5,6 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 const {
   assistantTileDimensions,
+  assistantTileWindowShape,
   defaultAssistantTileBounds,
   loadAssistantTilePreferences,
   normalizeAssistantTilePreferences,
@@ -79,6 +80,32 @@ test('tile geometry uses DIP sizes, hidden grid snapping, and work-area clamping
     width: 320,
     height: 112,
   });
+});
+
+test('native tile shape removes compositor pixels outside rounded corners', () => {
+  for (const size of ['collapsed', 'compact', 'expanded']) {
+    const dimensions = assistantTileDimensions(size);
+    const shape = assistantTileWindowShape(size);
+    const top = shape.find((rectangle) => rectangle.y === 0);
+    const middle = shape.find(
+      (rectangle) => rectangle.y <= Math.floor(dimensions.height / 2)
+        && rectangle.y + rectangle.height > Math.floor(dimensions.height / 2),
+    );
+    const bottom = shape.find(
+      (rectangle) => rectangle.y <= dimensions.height - 1
+        && rectangle.y + rectangle.height > dimensions.height - 1,
+    );
+
+    assert.ok(top.x > 0);
+    assert.ok(top.width < dimensions.width);
+    assert.deepEqual(bottom, { ...top, y: dimensions.height - top.height });
+    assert.equal(middle.x, 0);
+    assert.equal(middle.width, dimensions.width);
+    assert.equal(
+      shape.reduce((coveredRows, rectangle) => coveredRows + rectangle.height, 0),
+      dimensions.height,
+    );
+  }
 });
 
 test('resizing preserves the nearest screen-edge anchor', () => {

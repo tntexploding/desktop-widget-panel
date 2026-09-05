@@ -57,7 +57,9 @@ async function handleRendererRequest(request: Request): Promise<Response> {
     if (requestUrl.hostname !== APP_RENDERER_HOST || requestUrl.username || requestUrl.password || requestUrl.port) {
       return plainResponse('Not found', 404);
     }
-    const requestPath = requestUrl.pathname === '/' ? '/index.html' : requestUrl.pathname;
+    const requestPath = ['/', '/settings', '/settings/'].includes(requestUrl.pathname)
+      ? '/index.html'
+      : requestUrl.pathname;
     const targetPath = resolveContainedPath(rendererRoot(), requestPath);
     if (!targetPath || !fs.existsSync(targetPath)) return plainResponse('Not found', 404);
     const stat = fs.lstatSync(targetPath);

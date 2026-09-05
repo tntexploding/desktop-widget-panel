@@ -2,6 +2,8 @@ import { contextBridge, ipcRenderer } from 'electron';
 import type {
   AssistantActionSnapshot,
   AssistantActionSnapshotOptions,
+  AssistantActionQuery,
+  AssistantActionBatchRequest,
   AssistantBriefSnapshotOptions,
   AssistantBriefRelayStatus,
   AssistantBriefAutoSyncStatus,
@@ -16,7 +18,10 @@ import type {
   RegisterAssistantDeviceRequest,
   ReissueAssistantDeviceCredentialRequest,
   CreateAssistantActionRequest,
+  QuickLaunchSnapshot,
+  SettingsSectionTarget,
   UpdateAssistantControlSettingsRequest,
+  UpdateAssistantFocusRequest,
   UpdateAssistantActionRequest,
   UpdateAgendaItemRequest,
 } from '../shared/types';
@@ -42,6 +47,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
   dismissAssistantReminder: (reminderId: string) => ipcRenderer.invoke('assistantControl:dismissReminder', reminderId),
   executeAssistantReminderAction: (request: AssistantReminderActionRequest) => ipcRenderer.invoke('assistantControl:executeReminderAction', request),
   executeAssistantQuickAction: (action: AssistantQuickActionKey) => ipcRenderer.invoke('assistantControl:executeQuickAction', action),
+  getQuickLaunchSnapshot: () => ipcRenderer.invoke('quickLaunch:getSnapshot'),
+  executeQuickLaunchItem: (itemId: string) => ipcRenderer.invoke('quickLaunch:execute', itemId),
+  openSettingsSection: (section: SettingsSectionTarget) => ipcRenderer.invoke('settings:openSection', section),
+  onQuickLaunchSnapshot: (callback: (data: QuickLaunchSnapshot) => void) => subscribe('quick-launch-snapshot', callback),
   onAssistantControlSnapshot: (callback: (data: AssistantControlSnapshot) => void) => subscribe('assistant-control-snapshot', callback),
   onOpenAssistantCenter: (callback: (data: AssistantCenterOpenRequest) => void) => subscribe('assistant-control-open-center', callback),
   // 系统监控
@@ -107,8 +116,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
   resetAgendaItem: (itemId: string) => ipcRenderer.invoke('agenda:resetItem', itemId),
   // 个人助理：本地行动收件箱
   getAssistantActionSnapshot: (options?: AssistantActionSnapshotOptions) => ipcRenderer.invoke('assistantAction:getSnapshot', options),
+  queryAssistantActions: (request: AssistantActionQuery) => ipcRenderer.invoke('assistantAction:query', request),
+  batchUpdateAssistantActions: (request: AssistantActionBatchRequest) => ipcRenderer.invoke('assistantAction:batchUpdate', request),
   createAssistantAction: (request: CreateAssistantActionRequest) => ipcRenderer.invoke('assistantAction:create', request),
   updateAssistantAction: (request: UpdateAssistantActionRequest) => ipcRenderer.invoke('assistantAction:update', request),
+  updateAssistantFocus: (request: UpdateAssistantFocusRequest) => ipcRenderer.invoke('assistantAction:updateFocus', request),
   openAssistantActionTarget: (actionId: string) => ipcRenderer.invoke('assistantAction:openTarget', actionId),
   onAssistantActionSnapshot: (callback: (data: AssistantActionSnapshot) => void) => subscribe('assistant-action-snapshot', callback),
   // 个人助理：今日简报与设备投影

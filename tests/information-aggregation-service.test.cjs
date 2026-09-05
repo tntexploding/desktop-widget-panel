@@ -22,17 +22,6 @@ const config = {
   },
 };
 
-const botStatus = {
-  mode: 'bot',
-  transitioning: false,
-  updatedAt: new Date().toISOString(),
-  components: {
-    personalQQ: { running: false, processCount: 0 },
-    napCat: { running: true, processCount: 1, apiHealthy: true },
-    astrBot: { running: true, processCount: 1, wsHealthy: true },
-  },
-};
-
 test('aggregation service persists deduplicated messages, cursors and feedback', async () => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'desktop-console-aggregation-'));
   let fetchCount = 0;
@@ -47,7 +36,7 @@ test('aggregation service persists deduplicated messages, cursors and feedback',
 
   try {
     const service = new InformationAggregationService(config, dataDir, fetcher);
-    service.setRuntimeStatus(botStatus);
+    service.setSourceReady(true);
     const first = await service.syncNow({ limit: 10 });
     assert.equal(first.state, 'ready');
     assert.equal(first.stats.retainedMessages, 2);
@@ -74,7 +63,7 @@ test('aggregation service persists deduplicated messages, cursors and feedback',
   }
 });
 
-test('aggregation service does not fetch before groups and Bot are ready', async () => {
+test('aggregation service does not fetch before groups and the source are ready', async () => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'desktop-console-aggregation-empty-'));
   let fetchCount = 0;
   try {
@@ -116,7 +105,7 @@ test('aggregation service caps configured groups to protect the polling loop', a
       dataDir,
       async () => { fetchCount += 1; return []; },
     );
-    service.setRuntimeStatus(botStatus);
+    service.setSourceReady(true);
     const snapshot = await service.syncNow();
     assert.equal(fetchCount, 20);
     assert.equal(snapshot.stats.configuredGroups, 20);
@@ -161,6 +150,42 @@ test('aggregation service ignores malformed and poison-keyed persisted entries a
     assert.equal(Object.hasOwn(persisted.feedback.learnedKeywordWeights, 'constructor'), false);
     assert.equal(Object.prototype.polluted, undefined);
   } finally {
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test('read-only source port needs only readiness and a bounded group reader', async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'desktop-console-source-port-'));
+  const calls = [];
+  let fail = false;
+  const service = new InformationAggregationService({
+    ...config,
+    groups: [...config.groups, { id: '10002', name: '停用来源', enabled: false, priority: 1 }],
+  }, dataDir, async (groupId, count) => {
+    calls.push({ groupId, count });
+    if (fail) throw new Error('synthetic source unavailable');
+    return [];
+  });
+  try {
+    assert.equal((await service.syncNow()).state, 'waiting_for_bot');
+    assert.equal(calls.length, 0);
+    service.setSourceReady(true);
+    assert.equal((await service.syncNow()).state, 'ready');
+    assert.deepEqual(calls, [{ groupId: 10001, count: 80 }]);
+
+    service.setSourceReady(false);
+    assert.equal((await service.syncNow()).state, 'waiting_for_bot');
+    assert.equal(calls.length, 1);
+
+    fail = true;
+    service.setSourceReady(true);
+    const failed = await service.syncNow();
+    assert.equal(failed.state, 'error');
+    assert.equal(failed.stats.retainedMessages, 0);
+    // The V1 field records an attempt even when no source read succeeds.
+    assert.ok(failed.stats.lastSyncAt);
+  } finally {
+    service.stop();
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });

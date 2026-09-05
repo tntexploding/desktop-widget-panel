@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import type { AssistantActionPriority, CreateAssistantActionRequest } from '../../../shared/types';
+import type { CreateAssistantActionRequest } from '../../../shared/types';
 
 interface AssistantQuickCaptureProps {
   busy: boolean;
@@ -23,7 +23,7 @@ function dueAtForPreset(preset: SchedulePreset): string | undefined {
 
 function AssistantQuickCapture({ busy, onCreate }: AssistantQuickCaptureProps) {
   const [title, setTitle] = useState('');
-  const [priority, setPriority] = useState<AssistantActionPriority>('medium');
+  const [priorityScore, setPriorityScore] = useState('50');
   const [schedule, setSchedule] = useState<SchedulePreset>('none');
 
   const submit = async (event: React.FormEvent) => {
@@ -32,7 +32,7 @@ function AssistantQuickCapture({ busy, onCreate }: AssistantQuickCaptureProps) {
     if (!normalizedTitle || busy) return;
     const created = await onCreate({
       title: normalizedTitle,
-      priority,
+      priorityScore: Number(priorityScore),
       dueAt: dueAtForPreset(schedule),
       source: 'manual',
       sourceLabel: '助手快捷记录',
@@ -63,12 +63,18 @@ function AssistantQuickCapture({ busy, onCreate }: AssistantQuickCaptureProps) {
       </label>
       <div className="assistant-capture-options">
         <label>
-          <span>优先级</span>
-          <select value={priority} onChange={(event) => setPriority(event.target.value as AssistantActionPriority)}>
-            <option value="high">高</option>
-            <option value="medium">中</option>
-            <option value="low">低</option>
-          </select>
+          <span>综合优先级</span>
+          <input
+            aria-label="综合优先级，0 到 100，数值越大越靠前"
+            inputMode="decimal"
+            max="100"
+            min="0"
+            onChange={(event) => setPriorityScore(event.target.value)}
+            required
+            step="0.001"
+            type="number"
+            value={priorityScore}
+          />
         </label>
         <label>
           <span>安排</span>

@@ -21,9 +21,9 @@ const STATE_LABELS: Record<AggregationSnapshot['state'], string> = {
   error: '同步异常',
 };
 
-function lastSyncLabel(value?: string): string {
-  if (!value) return '尚未同步';
-  return `更新于 ${new Date(value).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })}`;
+function lastAttemptLabel(value?: string): string {
+  if (!value) return '尚未尝试';
+  return `尝试于 ${new Date(value).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })}`;
 }
 
 function MonitoringPanel({
@@ -72,7 +72,7 @@ function MonitoringPanel({
           <strong>
             {error ? '读取失败' : snapshot ? STATE_LABELS[snapshot.state] : '正在读取'}
           </strong>
-          <span>{lastSyncLabel(snapshot?.stats.lastSyncAt)}</span>
+          <span>{lastAttemptLabel(snapshot?.stats.lastSyncAt)}</span>
         </div>
         <button
           disabled={

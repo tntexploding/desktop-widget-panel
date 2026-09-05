@@ -238,10 +238,10 @@ function AssistantControlCenter({
             <aside className="assistant-quick-actions" aria-labelledby="assistant-quick-actions-title">
               <div className="assistant-section-heading"><span>EXECUTE / 04</span><h3 id="assistant-quick-actions-title">快捷执行</h3></div>
               <button type="button" className="assistant-quick-action is-primary" disabled={busyKey === 'codex' || !snapshot.quickActions.codex.available} onClick={() => void executeQuickAction('codex')}>
-                <span aria-hidden="true">CX</span><strong>打开 Codex</strong><small>{snapshot.quickActions.codex.detail}</small>
+                <span aria-hidden="true">CX</span><strong>Codex</strong><small>{snapshot.quickActions.codex.detail}</small>
               </button>
               <button type="button" className="assistant-quick-action" disabled={busyKey === 'entertainment' || !snapshot.quickActions.entertainment.available} onClick={() => void executeQuickAction('entertainment')}>
-                <span aria-hidden="true">BV</span><strong>打开 Bilibili</strong><small>{snapshot.quickActions.entertainment.detail}</small>
+                <span aria-hidden="true">BV</span><strong>Bilibili</strong><small>{snapshot.quickActions.entertainment.detail}</small>
               </button>
               <div className="assistant-quick-facts">
                 <div><span>已安排行动</span><strong>{snapshot.actionCounts.scheduled}</strong></div>

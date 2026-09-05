@@ -1,9 +1,19 @@
 import { execFile } from 'child_process';
-import { createHash } from 'crypto';
+import { createHash, randomUUID } from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 import { AGENDA_OVERVIEW_ITEM_LIMIT } from '../shared/types';
-import type { AgendaItem, AgendaItemMutationResult, AgendaSnapshot } from '../shared/types';
+import type {
+  AgendaItem,
+  AgendaItemMutationResult,
+  AgendaSnapshot,
+  CreateManualAgendaEventRequest,
+  ManualAgendaEvent,
+  ManualAgendaEventMutationResult,
+  ManualAgendaEventsSnapshot,
+  ManualAgendaRecurrence,
+  UpdateManualAgendaEventRequest,
+} from '../shared/types';
 import type { AgendaConfig, TermScheduleConfig } from './personal-config';
 
 interface LegacyWorkbookData {
@@ -13,6 +23,7 @@ interface LegacyWorkbookData {
 
 export interface CourseRule {
   id: string;
+  legacyId?: string;
   title: string;
   teacher?: string;
   location?: string;
@@ -61,6 +72,11 @@ interface PersistedAgendaCustomizationState {
   seriesNotes?: AgendaSeriesNote[];
 }
 
+interface PersistedManualAgendaEvents {
+  version: 1;
+  events: ManualAgendaEvent[];
+}
+
 const VALID_RECURRENCES = new Set<NonNullable<CalendarEventLike['recurrence']>>([
   'none',
   'daily',
@@ -75,7 +91,16 @@ const MAX_TIMETABLE_BYTES = 50 * 1024 * 1024;
 const MAX_CUSTOMIZATIONS = 2000;
 const MAX_SERIES_NOTES = 2000;
 const MAX_CUSTOMIZATION_BYTES = 5 * 1024 * 1024;
+const MAX_MANUAL_EVENT_BYTES = 2 * 1024 * 1024;
 const MAX_NOTE_LENGTH = 4000;
+const MANUAL_EVENT_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,95}$/i;
+const EDITABLE_RECURRENCES = new Set<ManualAgendaRecurrence>([
+  'none',
+  'daily',
+  'weekly',
+  'monthly',
+  'yearly',
+]);
 
 const DAY_LABELS: Record<string, number> = {
   星期一: 1,
@@ -110,7 +135,11 @@ function runFile(command: string, args: string[]): Promise<string> {
 
 function normalizeCell(value: unknown): string {
   return String(value ?? '')
-    .replace(/\r?\n/g, ' ')
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .join('\n')
     .trim();
 }
 
@@ -132,6 +161,44 @@ function normalizedInstant(value: unknown, label: string): string {
   const parsed = new Date(String(value));
   if (!Number.isFinite(parsed.getTime())) throw new Error(`${label}不是有效时间`);
   return parsed.toISOString();
+}
+
+function manualAgendaEventFields(value: unknown): Omit<ManualAgendaEvent, 'id' | 'createdAt' | 'updatedAt'> {
+  if (!isRecord(value)) throw new Error('日程事件参数无效');
+  const title = requiredText(value.title, '事件标题', 240);
+  const description = nullableText(value.description, 4000) || undefined;
+  const start = normalizedInstant(value.start, '开始时间');
+  const end = normalizedInstant(value.end, '结束时间');
+  if (new Date(end).getTime() < new Date(start).getTime()) {
+    throw new Error('结束时间不能早于开始时间');
+  }
+  if (!EDITABLE_RECURRENCES.has(value.recurrence as ManualAgendaRecurrence)) {
+    throw new Error('重复规则无效');
+  }
+  return {
+    title,
+    description,
+    start,
+    end,
+    recurrence: value.recurrence as ManualAgendaRecurrence,
+  };
+}
+
+function persistedManualAgendaEvent(value: unknown): ManualAgendaEvent | null {
+  if (!isRecord(value) || typeof value.id !== 'string' || !MANUAL_EVENT_ID_PATTERN.test(value.id)) {
+    return null;
+  }
+  try {
+    const fields = manualAgendaEventFields(value);
+    return {
+      id: value.id,
+      ...fields,
+      createdAt: normalizedInstant(value.createdAt, '创建时间'),
+      updatedAt: normalizedInstant(value.updatedAt, '更新时间'),
+    };
+  } catch {
+    return null;
+  }
 }
 
 function persistedCustomization(value: unknown): AgendaItemCustomization | null {
@@ -216,13 +283,67 @@ export function parseWeekSpec(spec: string): number[] {
   return [...weeks].sort((a, b) => a - b);
 }
 
+function courseRuleId(
+  termId: string,
+  title: string,
+  weekday: number,
+  period: string,
+): string {
+  const normalizedTitle = title.replace(/\s+/g, ' ').trim();
+  const stableKey = [termId, normalizedTitle, weekday, period].join('|');
+  return `course-${createHash('sha1').update(stableKey).digest('hex').slice(0, 12)}`;
+}
+
+function legacyCourseRuleId(
+  title: string,
+  teacher: string | undefined,
+  location: string | undefined,
+  weekday: number,
+  period: string,
+  weeks: number[],
+): string {
+  const legacyKey = [
+    title,
+    teacher || '',
+    location || '',
+    weekday,
+    period,
+    weeks.join(','),
+  ].join('|');
+  return `course-${createHash('sha1').update(legacyKey).digest('hex').slice(0, 12)}`;
+}
+
+function createCourseRule(
+  termId: string,
+  title: string,
+  teacher: string | undefined,
+  location: string | undefined,
+  weekday: number,
+  period: string,
+  weeks: number[],
+  sourceCell: string,
+): CourseRule {
+  return {
+    id: courseRuleId(termId, title, weekday, period),
+    legacyId: legacyCourseRuleId(title, teacher, location, weekday, period, weeks),
+    title,
+    teacher,
+    location,
+    weekday,
+    period,
+    weeks,
+    sourceCell,
+  };
+}
+
 function parseCourseSegment(
   segment: string,
+  termId: string,
   weekday: number,
   period: string,
   sourceCell: string,
 ): { rule?: CourseRule; warning?: string } {
-  const weekMatch = segment.match(/\[([^\]]*?周)\]/);
+  const weekMatch = segment.match(/\[([^\]]+)\]\s*周?/);
   if (!weekMatch) return { warning: `${sourceCell} 无法识别周次：${segment}` };
 
   const weeks = parseWeekSpec(weekMatch[1]);
@@ -237,13 +358,9 @@ function parseCourseSegment(
 
   const teacher = parts[1] || undefined;
   const location = parts.slice(2).filter(Boolean).join('◇') || undefined;
-  const stableKey = [title, teacher || '', location || '', weekday, period, weeks.join(',')].join(
-    '|',
-  );
-
   return {
-    rule: {
-      id: `course-${createHash('sha1').update(stableKey).digest('hex').slice(0, 12)}`,
+    rule: createCourseRule(
+      termId,
       title,
       teacher,
       location,
@@ -251,8 +368,112 @@ function parseCourseSegment(
       period,
       weeks,
       sourceCell,
-    },
+    ),
   };
+}
+
+function containsWeekSpec(value: string): boolean {
+  return /\[[^\]]+\]\s*周/.test(value);
+}
+
+function looksLikeLocation(value: string): boolean {
+  return /(?:楼|机房|教室|实验室|体育馆|操场|校区|线上|中心|场馆)/.test(value);
+}
+
+function splitScheduleParts(value: string): string[] {
+  const parts: string[] = [];
+  let bracketDepth = 0;
+  let start = 0;
+  for (let index = 0; index < value.length; index += 1) {
+    const character = value[index];
+    if (character === '[') bracketDepth += 1;
+    if (character === ']') bracketDepth = Math.max(0, bracketDepth - 1);
+    if (bracketDepth !== 0 || !/[，,；;]/.test(character)) continue;
+    if (!containsWeekSpec(value.slice(index + 1))) continue;
+    parts.push(value.slice(start, index).trim());
+    start = index + 1;
+  }
+  parts.push(value.slice(start).trim());
+  return parts.filter(Boolean);
+}
+
+function parseStudentCourseCell(
+  value: string,
+  termId: string,
+  weekday: number,
+  period: string,
+  sourceCell: string,
+): { rules: CourseRule[]; warnings: string[] } {
+  const lines = value
+    .replace(/<\/?br\s*\/?>/gi, '\n')
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const rules: CourseRule[] = [];
+  const warnings: string[] = [];
+  let index = 0;
+
+  while (index < lines.length) {
+    const title = lines[index];
+    if (containsWeekSpec(title)) {
+      warnings.push(`${sourceCell} 缺少内容标题：${title}`);
+      index += 1;
+      continue;
+    }
+    index += 1;
+
+    const detailLines: string[] = [];
+    while (index < lines.length) {
+      const line = lines[index];
+      if (containsWeekSpec(line) || (detailLines.length > 0 && looksLikeLocation(line))) {
+        detailLines.push(line);
+        index += 1;
+        continue;
+      }
+      break;
+    }
+
+    const scheduleLines = detailLines.filter(containsWeekSpec);
+    const sharedLocation = detailLines
+      .filter((line) => !containsWeekSpec(line))
+      .join(' · ') || undefined;
+    if (scheduleLines.length === 0) {
+      warnings.push(`${sourceCell} 无法识别周次：${title}`);
+      continue;
+    }
+
+    let inheritedTeacher: string | undefined;
+    for (const scheduleLine of scheduleLines) {
+      for (const part of splitScheduleParts(scheduleLine)) {
+        const match = part.match(/^(.*?)\[([^\]]+)\]\s*周\s*(.*)$/);
+        if (!match) {
+          warnings.push(`${sourceCell} 无法识别内容详情：${part}`);
+          continue;
+        }
+        const teacher = match[1].replace(/^[，,；;\s]+|[，,；;\s]+$/g, '') || inheritedTeacher;
+        if (teacher) inheritedTeacher = teacher;
+        const weeks = parseWeekSpec(match[2]);
+        if (weeks.length === 0) {
+          warnings.push(`${sourceCell} 周次为空：${part}`);
+          continue;
+        }
+        const location = match[3].replace(/^[，,；;\s]+|[，,；;\s]+$/g, '')
+          || sharedLocation;
+        rules.push(createCourseRule(
+          termId,
+          title,
+          teacher,
+          location,
+          weekday,
+          period,
+          weeks,
+          sourceCell,
+        ));
+      }
+    }
+  }
+
+  return { rules, warnings };
 }
 
 export function parseTermScheduleRows(
@@ -287,14 +508,20 @@ export function parseTermScheduleRows(
       const value = row[columnIndex] || '';
       if (!value) continue;
       const sourceCell = `${columnName(columnIndex)}${rowIndex + 1}`;
-      const segments = value
-        .split(/<\/?br\s*\/?>/i)
-        .map((part) => part.trim())
-        .filter(Boolean);
-      for (const segment of segments) {
-        const parsed = parseCourseSegment(segment, weekday, period, sourceCell);
-        if (parsed.rule) rules.push(parsed.rule);
-        if (parsed.warning) warnings.push(parsed.warning);
+      if (value.includes('◇')) {
+        const segments = value
+          .split(/<\/?br\s*\/?>|\n/i)
+          .map((part) => part.trim())
+          .filter(Boolean);
+        for (const segment of segments) {
+          const parsed = parseCourseSegment(segment, term.id, weekday, period, sourceCell);
+          if (parsed.rule) rules.push(parsed.rule);
+          if (parsed.warning) warnings.push(parsed.warning);
+        }
+      } else {
+        const parsed = parseStudentCourseCell(value, term.id, weekday, period, sourceCell);
+        rules.push(...parsed.rules);
+        warnings.push(...parsed.warnings);
       }
     }
   }
@@ -377,6 +604,17 @@ export function buildCourseOccurrences(
   return items;
 }
 
+function legacyCourseOccurrenceAliases(rules: CourseRule[]): Map<string, string> {
+  const aliases = new Map<string, string>();
+  for (const rule of rules) {
+    if (!rule.legacyId || rule.legacyId === rule.id) continue;
+    for (const week of rule.weeks) {
+      aliases.set(`${rule.legacyId}-w${week}`, `${rule.id}-w${week}`);
+    }
+  }
+  return aliases;
+}
+
 function advanceRecurring(
   date: Date,
   recurrence: NonNullable<CalendarEventLike['recurrence']>,
@@ -414,6 +652,7 @@ function manualOccurrence(
     source: 'manual',
     title,
     description,
+    unifiedNote: description,
     start: start.toISOString(),
     end: new Date(start.getTime() + duration).toISOString(),
     ongoing: false,
@@ -478,6 +717,7 @@ function expandManualEvent(
         source: 'manual',
         title,
         description,
+        unifiedNote: description,
         start: originalStart.toISOString(),
         end: originalEnd.toISOString(),
         ongoing: false,
@@ -513,16 +753,9 @@ function expandManualEvent(
   return result;
 }
 
-function readManualCalendarEvents(
-  userDataPath: string,
-  now: Date,
+function collectPinnedRecurringStarts(
   pinnedItemIds: ReadonlySet<string>,
-): AgendaItem[] {
-  const widgetsDir = path.join(userDataPath, 'panel-data', 'widgets');
-  if (!fs.existsSync(widgetsDir)) return [];
-  const rangeStart = new Date(now.getTime() - 24 * 60 * 60 * 1000);
-  const rangeEnd = new Date(now.getTime() + 180 * 24 * 60 * 60 * 1000);
-  const items: AgendaItem[] = [];
+): Map<string, Set<number>> {
   const pinnedRecurringStarts = new Map<string, Set<number>>();
   for (const itemId of pinnedItemIds) {
     const match = /^(manual-.+)-(\d{10,16})$/.exec(itemId);
@@ -533,6 +766,20 @@ function readManualCalendarEvents(
     starts.add(timestamp);
     pinnedRecurringStarts.set(match[1], starts);
   }
+  return pinnedRecurringStarts;
+}
+
+function readLegacyManualCalendarEvents(
+  userDataPath: string,
+  now: Date,
+  pinnedItemIds: ReadonlySet<string>,
+): AgendaItem[] {
+  const widgetsDir = path.join(userDataPath, 'panel-data', 'widgets');
+  if (!fs.existsSync(widgetsDir)) return [];
+  const rangeStart = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+  const rangeEnd = new Date(now.getTime() + 180 * 24 * 60 * 60 * 1000);
+  const items: AgendaItem[] = [];
+  const pinnedRecurringStarts = collectPinnedRecurringStarts(pinnedItemIds);
 
   for (const name of fs.readdirSync(widgetsDir).slice(0, 256)) {
     if (items.length >= MAX_MANUAL_EVENTS) break;
@@ -601,9 +848,12 @@ export class AgendaService {
   private cachedWarnings: string[] = [];
   private cachedMaxWeek = 0;
   private readonly customizationPath: string;
+  private readonly manualEventsPath: string;
   private customizations = new Map<string, AgendaItemCustomization>();
+  private manualEvents = new Map<string, ManualAgendaEvent>();
   private seriesNotes = new Map<string, AgendaSeriesNote>();
   private customizationWarning = '';
+  private manualEventsWarning = '';
 
   constructor(
     private readonly config: AgendaConfig,
@@ -612,7 +862,99 @@ export class AgendaService {
     private readonly xlsReaderScriptPath?: string,
   ) {
     this.customizationPath = path.join(userDataPath, 'panel-data', 'agenda', 'customizations.json');
+    this.manualEventsPath = path.join(userDataPath, 'panel-data', 'agenda', 'manual-events.json');
+    this.loadManualEvents();
     this.loadCustomizations();
+  }
+
+  private loadManualEvents(): void {
+    if (!fs.existsSync(this.manualEventsPath)) return;
+    try {
+      const stat = fs.lstatSync(this.manualEventsPath);
+      if (stat.isSymbolicLink() || !stat.isFile() || stat.size > MAX_MANUAL_EVENT_BYTES) {
+        throw new Error('人工日程数据必须是 2 MB 以内的普通 JSON 文件');
+      }
+      const parsed = JSON.parse(
+        fs.readFileSync(this.manualEventsPath, 'utf8').replace(/^\uFEFF/, ''),
+      ) as Partial<PersistedManualAgendaEvents>;
+      if (parsed.version !== 1 || !Array.isArray(parsed.events)) {
+        throw new Error('人工日程数据版本或结构无效');
+      }
+      const restored = new Map<string, ManualAgendaEvent>();
+      for (const candidate of parsed.events.slice(0, MAX_MANUAL_EVENTS)) {
+        const event = persistedManualAgendaEvent(candidate);
+        if (!event) continue;
+        const existing = restored.get(event.id);
+        if (!existing || event.updatedAt > existing.updatedAt) restored.set(event.id, event);
+      }
+      this.manualEvents = restored;
+      const ignoredCount = parsed.events.length - restored.size;
+      if (ignoredCount > 0) {
+        this.manualEventsWarning = `已忽略 ${ignoredCount} 条损坏或重复的人工日程记录`;
+      }
+    } catch (error: any) {
+      this.manualEventsWarning = `读取人工日程失败：${error?.message || '未知错误'}`;
+    }
+  }
+
+  private persistManualEvents(next: Map<string, ManualAgendaEvent>): void {
+    if (next.size > MAX_MANUAL_EVENTS) {
+      throw new Error(`人工日程已达到 ${MAX_MANUAL_EVENTS} 条上限`);
+    }
+    const state: PersistedManualAgendaEvents = {
+      version: 1,
+      events: [...next.values()].sort((left, right) => left.start.localeCompare(right.start)),
+    };
+    const serialized = `${JSON.stringify(state, null, 2)}\n`;
+    if (Buffer.byteLength(serialized, 'utf8') > MAX_MANUAL_EVENT_BYTES) {
+      throw new Error('人工日程数据超过 2 MB 上限');
+    }
+    fs.mkdirSync(path.dirname(this.manualEventsPath), { recursive: true });
+    if (fs.existsSync(this.manualEventsPath)) {
+      const stat = fs.lstatSync(this.manualEventsPath);
+      if (stat.isSymbolicLink() || !stat.isFile()) {
+        throw new Error('人工日程数据目标必须是普通文件');
+      }
+    }
+    const temporaryPath = `${this.manualEventsPath}.${process.pid}.${Date.now()}.tmp`;
+    try {
+      fs.writeFileSync(temporaryPath, serialized, {
+        encoding: 'utf8',
+        mode: 0o600,
+        flag: 'wx',
+      });
+      try {
+        fs.renameSync(temporaryPath, this.manualEventsPath);
+      } catch (error: any) {
+        if (!['EEXIST', 'EPERM', 'EACCES'].includes(error?.code)) throw error;
+        fs.copyFileSync(temporaryPath, this.manualEventsPath);
+      }
+      this.manualEvents = next;
+      this.manualEventsWarning = '';
+    } finally {
+      if (fs.existsSync(temporaryPath)) fs.unlinkSync(temporaryPath);
+    }
+  }
+
+  getManualEventsSnapshot(now = new Date()): ManualAgendaEventsSnapshot {
+    return {
+      schemaVersion: 1,
+      generatedAt: now.toISOString(),
+      events: [...this.manualEvents.values()]
+        .sort((left, right) => left.start.localeCompare(right.start))
+        .map((event) => ({ ...event })),
+      warning: this.manualEventsWarning || undefined,
+    };
+  }
+
+  private expandManagedManualEvents(now: Date): AgendaItem[] {
+    const rangeStart = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+    const rangeEnd = new Date(now.getTime() + 180 * 24 * 60 * 60 * 1000);
+    const pinnedItemIds = new Set(this.customizations.keys());
+    const pinnedRecurringStarts = collectPinnedRecurringStarts(pinnedItemIds);
+    return [...this.manualEvents.values()].flatMap((event) => (
+      expandManualEvent(event, rangeStart, rangeEnd, pinnedItemIds, pinnedRecurringStarts)
+    ));
   }
 
   private loadCustomizations(): void {
@@ -707,6 +1049,24 @@ export class AgendaService {
     }
   }
 
+  private migrateLegacyCourseCustomizations(rules: CourseRule[]): void {
+    const aliases = legacyCourseOccurrenceAliases(rules);
+    if (aliases.size === 0 || this.customizations.size === 0) return;
+    const next = new Map(this.customizations);
+    let changed = false;
+    for (const [legacyId, stableId] of aliases) {
+      const legacy = next.get(legacyId);
+      if (!legacy) continue;
+      const stable = next.get(stableId);
+      if (!stable || legacy.updatedAt.localeCompare(stable.updatedAt) > 0) {
+        next.set(stableId, { ...legacy, id: stableId });
+      }
+      next.delete(legacyId);
+      changed = true;
+    }
+    if (changed) this.persistCustomizations(next);
+  }
+
   private async loadCourseItems(): Promise<{
     items: AgendaItem[];
     warnings: string[];
@@ -732,6 +1092,7 @@ export class AgendaService {
       this.xlsReaderScriptPath,
     );
     const parsed = parseTermScheduleRows(workbook.rows, term);
+    this.migrateLegacyCourseCustomizations(parsed.rules);
     this.cachedSourceMtime = stat.mtimeMs;
     this.cachedItems = buildCourseOccurrences(parsed.rules, term);
     this.cachedWarnings = parsed.warnings;
@@ -754,10 +1115,13 @@ export class AgendaService {
       warnings.push(`读取时间表失败：${error?.message || '未知错误'}`);
     }
     if (this.customizationWarning) warnings.push(this.customizationWarning);
+    if (this.manualEventsWarning) warnings.push(this.manualEventsWarning);
+    const pinnedItemIds = new Set(this.customizations.keys());
     return {
       items: [
         ...courseItems,
-        ...readManualCalendarEvents(this.userDataPath, now, new Set(this.customizations.keys())),
+        ...this.expandManagedManualEvents(now),
+        ...readLegacyManualCalendarEvents(this.userDataPath, now, pinnedItemIds),
       ],
       warnings,
       maxWeek,
@@ -791,6 +1155,76 @@ export class AgendaService {
     const item = loaded.items.find((candidate) => candidate.id === id);
     if (!item) throw new Error('事项不存在，或其源数据暂时不可用');
     return item;
+  }
+
+  async createManualEvent(
+    request: CreateManualAgendaEventRequest,
+    now = new Date(),
+    upcomingCount = AGENDA_OVERVIEW_ITEM_LIMIT,
+  ): Promise<ManualAgendaEventMutationResult> {
+    const fields = manualAgendaEventFields(request);
+    const timestamp = now.toISOString();
+    const event: ManualAgendaEvent = {
+      id: `event-${randomUUID()}`,
+      ...fields,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    };
+    const next = new Map(this.manualEvents);
+    next.set(event.id, event);
+    this.persistManualEvents(next);
+    return {
+      event: { ...event },
+      events: this.getManualEventsSnapshot(now),
+      agenda: await this.getSnapshot(now, upcomingCount),
+    };
+  }
+
+  async updateManualEvent(
+    request: UpdateManualAgendaEventRequest,
+    now = new Date(),
+    upcomingCount = AGENDA_OVERVIEW_ITEM_LIMIT,
+  ): Promise<ManualAgendaEventMutationResult> {
+    if (!isRecord(request) || typeof request.id !== 'string'
+      || !MANUAL_EVENT_ID_PATTERN.test(request.id)) {
+      throw new Error('人工日程 ID 无效');
+    }
+    const existing = this.manualEvents.get(request.id);
+    if (!existing) throw new Error('人工日程不存在或已被删除');
+    const fields = manualAgendaEventFields(request);
+    const event: ManualAgendaEvent = {
+      id: existing.id,
+      ...fields,
+      createdAt: existing.createdAt,
+      updatedAt: now.toISOString(),
+    };
+    const next = new Map(this.manualEvents);
+    next.set(event.id, event);
+    this.persistManualEvents(next);
+    return {
+      event: { ...event },
+      events: this.getManualEventsSnapshot(now),
+      agenda: await this.getSnapshot(now, upcomingCount),
+    };
+  }
+
+  async deleteManualEvent(
+    eventId: unknown,
+    now = new Date(),
+    upcomingCount = AGENDA_OVERVIEW_ITEM_LIMIT,
+  ): Promise<ManualAgendaEventMutationResult> {
+    if (typeof eventId !== 'string' || !MANUAL_EVENT_ID_PATTERN.test(eventId)) {
+      throw new Error('人工日程 ID 无效');
+    }
+    if (!this.manualEvents.has(eventId)) throw new Error('人工日程不存在或已被删除');
+    const next = new Map(this.manualEvents);
+    next.delete(eventId);
+    this.persistManualEvents(next);
+    return {
+      event: null,
+      events: this.getManualEventsSnapshot(now),
+      agenda: await this.getSnapshot(now, upcomingCount),
+    };
   }
 
   async updateItem(

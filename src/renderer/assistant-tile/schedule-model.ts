@@ -195,14 +195,14 @@ export function buildPreviewAssistantControl(state: TileAttentionState): Assista
     quickActions: {
       codex: {
         key: 'codex',
-        label: '打开本地工具',
+        label: 'Codex',
         available: true,
         configured: true,
         detail: '桌面应用',
       },
       entertainment: {
         key: 'entertainment',
-        label: '打开常用链接',
+        label: 'Bilibili',
         available: true,
         configured: true,
         detail: '网页',

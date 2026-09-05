@@ -1,15 +1,8 @@
 import type {
   AggregatedTopic,
-  AssistantActionPriority,
   AssistantActionSource,
   CreateAssistantActionRequest,
 } from '../../shared/types';
-
-function priorityFromScore(score: number): AssistantActionPriority {
-  if (score >= 70) return 'high';
-  if (score >= 40) return 'medium';
-  return 'low';
-}
 
 export function actionRequestFromTopic(
   topic: AggregatedTopic,
@@ -24,7 +17,7 @@ export function actionRequestFromTopic(
   return {
     title: topic.title,
     notes,
-    priority: priorityFromScore(topic.interestScore),
+    priorityScore: topic.interestScore,
     source,
     sourceId: topic.id,
     sourceLabel: sourceLabel || groupNames || '信息聚合',

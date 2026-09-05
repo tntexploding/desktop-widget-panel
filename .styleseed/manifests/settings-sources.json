@@ -1,0 +1,141 @@
+{
+  "schemaVersion": 2,
+  "artifactId": "settings-sources",
+  "engineVersion": "4.1.0",
+  "engineRevision": "sha256:f563a15b158ecef506f213c45ef54a71b34b4b1410c92529673b97ab34840772",
+  "distributionIntegrity": "verified",
+  "selection": {
+    "agent": "codex",
+    "grammar": "consumer-service",
+    "grammarSource": "built-in:consumer-service",
+    "referenceContract": null,
+    "fallback": "consumer-service",
+    "adapter": "product-ui",
+    "domain": "ai-assistant",
+    "page": "settings",
+    "recipe": "calm-consumer",
+    "recipeSelection": "calm-consumer",
+    "palette": "quiet-mineral",
+    "paletteSelection": "quiet-mineral",
+    "paletteGeneration": {
+      "keyColor": "#276B5E",
+      "mode": "light",
+      "character": "calm",
+      "harmony": "tonal",
+      "temperature": "neutral"
+    },
+    "profile": "minimal-mono"
+  },
+  "inputs": [
+    {
+      "id": "project",
+      "path": ".styleseed/project.json",
+      "sha256": "sha256:82c034146b618977728258d031d1ef1e5db296ee8be256f120a7f6de2b5b4870",
+      "bytes": 713
+    },
+    {
+      "id": "artifact",
+      "path": ".styleseed/artifacts/settings-sources.json",
+      "sha256": "sha256:1e5729e80fd840489054adb8a84e01f38ceecc65759e7bec71648d887adafcec",
+      "bytes": 1904
+    }
+  ],
+  "sources": [
+    {
+      "id": "agent-execution",
+      "path": "catalog:agents",
+      "sha256": "sha256:dfe4b0a2de36209ca50a04b39e35c248ac13fb8b059428fdb68a484cffc190cb",
+      "bytes": 329
+    },
+    {
+      "id": "core",
+      "path": "catalog:core",
+      "sha256": "sha256:6002465c13e879fb190387117049eb4484a3ce908c9f8af1648882c870194266",
+      "bytes": 5394
+    },
+    {
+      "id": "grammar",
+      "path": "built-in:consumer-service",
+      "sha256": "sha256:0dd9297448a47c0383e902627ff24a6cbf8fb32427243ce4eac684f4b101421c",
+      "bytes": 963
+    },
+    {
+      "id": "adapter",
+      "path": "catalog:adapters/product-ui",
+      "sha256": "sha256:7b5b5c34b0b235dca329e6384ccb94c66ee65a348bbe7142277ae7bbda3c13b0",
+      "bytes": 714
+    },
+    {
+      "id": "domain",
+      "path": "catalog:domains/ai-assistant",
+      "sha256": "sha256:ea92b2ee128598aee3fd673b228016ad4fef2e668346628503378c35c092ddae",
+      "bytes": 982
+    },
+    {
+      "id": "page",
+      "path": "catalog:pages/settings",
+      "sha256": "sha256:3ec19581a76a4982edbc2a669b5245b7c884bd4e6c540d5c6a49c1887abba2e5",
+      "bytes": 936
+    },
+    {
+      "id": "recipe",
+      "path": "catalog:recipes/calm-consumer",
+      "sha256": "sha256:6aa52992150b131d09f8039cf5e24fab7ace9fa0a51c934ac874852927b265e8",
+      "bytes": 1181
+    },
+    {
+      "id": "palette",
+      "path": "catalog:palettes/quiet-mineral",
+      "sha256": "sha256:3fb97af156991315d5f21c0f738508c6bc326362c21d0cc2d94e950063c9d2b3",
+      "bytes": 2195
+    },
+    {
+      "id": "profile",
+      "path": "catalog:profiles/minimal-mono",
+      "sha256": "sha256:cb4d182a23e21384837b9580b73ee63d2cb9f126039779d5903e6898cb1a1279",
+      "bytes": 346
+    },
+    {
+      "id": "craft",
+      "path": "catalog:craft",
+      "sha256": "sha256:9f8b9c38d3ec1dc6d476a149b7c3502b27c51cbb55bce397a696b44335a22d21",
+      "bytes": 3564
+    }
+  ],
+  "methodHash": "sha256:246c109c7e1a5766946dbe6f002e26177b30ea8f8b2e59daf480b8da9a145ad9",
+  "validationHash": "sha256:3bb622476efc4f0b225d73df5836ea682a7cba46c2cdd927128de89c8a6f2f04",
+  "validationSlices": {
+    "target": "sha256:db8015ee6101c786c120aad038719e85386a991e7769ef70626bf7e592648011",
+    "implementation": "sha256:33e62720276a165106dd441ecffe350f360eb53259d6df18f7c3f0dce52871da",
+    "scoreFloor": "sha256:b4944c6ff08dc6f43da2e9c824669b7d927dd1fa976fadc7b456881f51bf5ccc",
+    "requiredRenders": "sha256:173df97d27ec7cca403966b8b0611efc1f6293d3fee0459e62e1d16749dc1f0b",
+    "temporal": "sha256:38efe53657cb0e63cf0be9301aa49c17aa39b3a67f524d675ad14d9ffecad3c2",
+    "humanAcceptance": "sha256:fcbcf165908dd18a9e49f7ff27810176db8e9f63b4352213741664245224f8aa"
+  },
+  "bundle": {
+    "kind": "bundle",
+    "path": ".styleseed/bundles/settings-sources.md",
+    "sha256": "sha256:7ba0090f10a8f7602386678aec633036a7a92b1b4716e6d844c40cd0828fcf3a",
+    "bytes": 17525
+  },
+  "outputs": [
+    {
+      "kind": "bundle",
+      "path": ".styleseed/bundles/settings-sources.md",
+      "sha256": "sha256:7ba0090f10a8f7602386678aec633036a7a92b1b4716e6d844c40cd0828fcf3a",
+      "bytes": 17525
+    },
+    {
+      "kind": "palette-json",
+      "path": ".styleseed/palettes/settings-sources.json",
+      "sha256": "sha256:b62e5d5af7e57c7c969fc735344173e10947751c138bf13c788a5ddc8ce47ae0",
+      "bytes": 5908
+    },
+    {
+      "kind": "palette-css",
+      "path": ".styleseed/palettes/settings-sources.css",
+      "sha256": "sha256:762ea219d628f173288039bf3019ab16229839f396ecf6af85c42cb190aee460",
+      "bytes": 1157
+    }
+  ]
+}

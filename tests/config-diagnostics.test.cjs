@@ -98,6 +98,17 @@ test('configuration diagnostics are read-only, redacted and actionable', () => {
 
 test('configuration draft normalization applies safe operating bounds', () => {
   const draft = createPersonalConfigDraft({ agenda: {} });
+  assert.equal(draft.informationAggregation.enabled, false);
+  assert.deepEqual(
+    draft.quickLaunch.items.map((item) => item.label),
+    ['Codex', 'Bilibili'],
+  );
+  draft.quickLaunch.items = Array.from({ length: 25 }, (_, index) => ({
+    id: `quick-${index}`,
+    label: `入口-${index}-${'长'.repeat(100)}`,
+    type: 'url',
+    target: `https://example.test/${index}`,
+  }));
   draft.informationAggregation.pollIntervalMs = 100;
   draft.informationAggregation.retentionDays = 999;
   draft.informationAggregation.groups = [
@@ -132,6 +143,8 @@ test('configuration draft normalization applies safe operating bounds', () => {
   });
 
   assert.equal(normalized.informationAggregation.pollIntervalMs, 15000);
+  assert.equal(normalized.quickLaunch.items.length, 20);
+  assert.equal(normalized.quickLaunch.items[0].label.length, 80);
   assert.equal(normalized.informationAggregation.retentionDays, 90);
   assert.equal(normalized.informationAggregation.groups.length, 20);
   assert.equal(normalized.informationAggregation.groups[0].id.length, 20);

@@ -1,13 +1,29 @@
 {
+  "quickLaunch": {
+    "items": [
+      {
+        "id": "codex",
+        "label": "Codex",
+        "type": "codex",
+        "target": ""
+      },
+      {
+        "id": "bilibili",
+        "label": "Bilibili",
+        "type": "url",
+        "target": "https://www.bilibili.com/"
+      }
+    ]
+  },
   "agenda": {
     "term": {
-      "id": "2026-fall",
-      "label": "2026 秋季学期",
+      "id": "current-cycle",
+      "label": "当前周期",
       "timezone": "Asia/Shanghai",
       "utcOffset": "+08:00",
       "weekOneMonday": "2026-08-31",
-      "sourcePath": "C:\\path\\to\\class-schedule.xls",
-      "sheetName": "班级课表",
+      "sourcePath": "C:\\path\\to\\recurring-schedule.xls",
+      "sheetName": "时间表",
       "periods": {
         "1-2": { "start": "08:00", "end": "09:45" },
         "3-4": { "start": "10:05", "end": "11:50" },
@@ -19,7 +35,7 @@
     }
   },
   "qqRuntime": {
-    "enabled": true,
+    "enabled": false,
     "rollbackToPersonalOnBotFailure": true,
     "astrBot": {
       "executable": "C:\\path\\to\\AstrBot.exe",
@@ -42,7 +58,7 @@
     }
   },
   "informationAggregation": {
-    "enabled": true,
+    "enabled": false,
     "pollIntervalMs": 30000,
     "historyCountPerGroup": 80,
     "retentionDays": 7,
@@ -54,7 +70,7 @@
     "interests": {
       "positiveKeywords": [],
       "negativeKeywords": [],
-      "announcementKeywords": ["通知", "截止", "调整", "作业", "考试", "上课", "报名", "DDL"]
+      "announcementKeywords": ["通知", "截止", "调整", "发布", "报名", "DDL"]
     }
   },
   "briefRelay": {
