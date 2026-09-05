@@ -51,7 +51,7 @@
   },
   "remoteCI": {
     "workflow": ".github/workflows/local-stable.yml",
-    "resultsUrl": "https://github.com/tntexploding/desktop-widget-panel/actions/workflows/local-stable.yml",
+    "resultsUrl": "https://github.com/tntexploding/DesktopConsole/actions/workflows/local-stable.yml",
     "note": "This record contains local verification. Consult the workflow run for the corresponding commit to determine remote CI status."
   },
   "screenshots": [

@@ -48,7 +48,7 @@ scripts/verify-packaged.cjs 对 release/local-stable/win-unpacked/DesktopConsole
 
 NSIS 文件：release/local-stable/DesktopConsole-Setup-1.0.0-x64.exe。构建生成成功，验证运行了它对应的打包程序；本轮没有在个人安装位置运行安装器或替换正在使用的旧包。当前采用未签名的本地手动安装与更新。
 
-[Windows CI](../../.github/workflows/local-stable.yml)在推送和拉取请求上执行测试、原生回归、打包和生产包回归，并保留 14 天合成截图、报告和安装器。本文记录本机验收；远端是否通过应查阅对应提交的 [GitHub Actions 运行](https://github.com/tntexploding/desktop-widget-panel/actions/workflows/local-stable.yml)，不由本地检查结果推定。
+[Windows CI](../../.github/workflows/local-stable.yml)在推送和拉取请求上执行测试、原生回归、打包和生产包回归，并保留 14 天合成截图、报告和安装器。本文记录本机验收；远端是否通过应查阅对应提交的 [GitHub Actions 运行](https://github.com/tntexploding/DesktopConsole/actions/workflows/local-stable.yml)，不由本地检查结果推定。
 
 ## 界面证据
 

@@ -93,7 +93,9 @@ DesktopConsole 是一款面向个人长期使用的 Windows 常驻桌面助手�
 
 构建完成后，运行 `release/local-stable/DesktopConsole-Setup-1.0.0-x64.exe` 安装，或运行 `release/local-stable/win-unpacked/DesktopConsole.exe` 使用免安装版。升级前先在托盘创建备份并正常退出旧实例；两个版本共用默认数据目录，启动新包不会替换已运行的旧实例。
 
-当前采用未签名的本地手动安装与更新。安装包不随 Git 源码提交；可按下述命令构建，或从成功的 [Windows CI 运行](https://github.com/tntexploding/desktop-widget-panel/actions/workflows/local-stable.yml)下载构件。QQ、云端、设备和模型接入均不是本地使用的前置条件。
+当前采用未签名的本地手动安装与更新。安装包不随 Git 源码提交；可按下述命令构建，或从成功的 [Windows CI 运行](https://github.com/tntexploding/DesktopConsole/actions/workflows/local-stable.yml)下载构件。QQ、云端、设备和模型接入均不是本地使用的前置条件。
+
+仓库名称为 `DesktopConsole`，npm 包标识为 `desktop-console`。既有个人数据仍位于 `%APPDATA%/桌面小组件面板/`，改名不迁移数据。仓库内容与历史身份的审核范围见[仓库隐私与命名](docs/仓库隐私与命名.md)。
 
 ### 从源码开发
 
@@ -121,7 +123,7 @@ npm run verify:package
 - `npm run verify:package`：检查实际 ASAR、安全开关及打包程序的事项写入和正常退出，需要先生成稳定版免安装目录或安装包。
 - [Windows CI](.github/workflows/local-stable.yml)执行服务测试、原生回归、打包与生产包回归，保留 14 天验证报告和安装包构件，不自动发布版本。
 
-2026-09-05 本机验收：**116 项测试、15 项 Electron 回归、4 项生产包检查通过**。覆盖与限制见[稳定版验证记录](.styleseed/reviews/mainline-review.md)；远端结果以对应提交的 [GitHub Actions 记录](https://github.com/tntexploding/desktop-widget-panel/actions/workflows/local-stable.yml)为准。
+2026-09-05 本机验收：**116 项测试、15 项 Electron 回归、4 项生产包检查通过**。覆盖与限制见[稳定版验证记录](.styleseed/reviews/mainline-review.md)；远端结果以对应提交的 [GitHub Actions 记录](https://github.com/tntexploding/DesktopConsole/actions/workflows/local-stable.yml)为准。
 
 仓库内的 `Start-DesktopConsole.cmd` 与 `Stop-DesktopConsole.cmd` 用于启动或正常退出打包版。脚本优先使用 `release/local-stable/win-unpacked/DesktopConsole.exe`，其次为旧 `release/win-unpacked/` 和当前用户的默认安装位置；停止通过单实例 `--shutdown` 请求完成，不强杀进程。脚本不会编译源码，修改后需重新打包才会更新它启动的程序。
 
